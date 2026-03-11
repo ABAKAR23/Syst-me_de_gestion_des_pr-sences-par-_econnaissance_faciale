@@ -1,0 +1,140 @@
+@startuml Diagramme_Cas_Utilisation
+
+' ============================================================
+' Diagramme de Cas d'Utilisation
+' Système de Gestion des Présences Élèves par Reconnaissance Faciale
+' ============================================================
+
+skinparam ActorStyle awesome
+skinparam usecase {
+  BackgroundColor #D6EAF8
+  BorderColor #2980B9
+  FontColor #1A5276
+  ArrowColor #566573
+}
+skinparam actor {
+  BackgroundColor white
+  BorderColor #2C3E50
+}
+skinparam rectangle {
+  BackgroundColor #FDFEFE
+  BorderColor #2C3E50
+  BorderThickness 2
+}
+skinparam note {
+  BackgroundColor #FFF9C4
+  BorderColor #F1C40F
+}
+
+title Diagramme de Cas d'Utilisation\nSystème de Gestion des Présences Élèves par Reconnaissance Faciale
+
+' ============================================================
+' ACTEURS
+' ============================================================
+actor "Administrateur" as Admin #6C3483
+actor "Enseignant" as Teacher #1A5276
+actor "Amazon\nRekognition" as Rekognition #148F77
+
+' ============================================================
+' FRONTIÈRE SYSTÈME
+' ============================================================
+rectangle "Système de Gestion des Présences par Reconnaissance Faciale" {
+
+  ' ----------------------------
+  ' Authentification (partagée)
+  ' ----------------------------
+  usecase "S'authentifier" as UC_AUTH
+
+  ' ----------------------------
+  ' Gestion des étudiants
+  ' ----------------------------
+  usecase "Gérer les\nétudiants" as UC_MANAGE_STUDENTS
+  usecase "Enregistrer un\nétudiant" as UC_ADD_STUDENT #E8DAEF
+  usecase "Modifier un\nétudiant" as UC_MOD_STUDENT #E8DAEF
+  usecase "Supprimer un\nétudiant" as UC_DEL_STUDENT #E8DAEF
+  usecase "Consulter la liste\ndes étudiants" as UC_LIST_STUDENTS #E8DAEF
+
+  ' ----------------------------
+  ' Gestion des classes
+  ' ----------------------------
+  usecase "Gérer les\nclasses" as UC_MANAGE_CLASSES
+  usecase "Créer une classe" as UC_CREATE_CLASS #E8DAEF
+  usecase "Modifier une classe" as UC_MOD_CLASS #E8DAEF
+  usecase "Supprimer une classe" as UC_DEL_CLASS #E8DAEF
+  usecase "Associer des étudiants\nà une classe" as UC_ASSOC_STUDENTS #E8DAEF
+
+  ' ----------------------------
+  ' Prise de présence
+  ' ----------------------------
+  usecase "Prendre les\nprésences" as UC_TAKE_PRESENCE
+  usecase "Importer une\nphoto / vidéo" as UC_IMPORT_MEDIA #D5F5E3
+  usecase "Reconnaître les\nvisages" as UC_RECOGNIZE_FACES
+  usecase "Corriger\nmanuellement" as UC_MANUAL_CORRECT #FDE8D8
+  usecase "Sauvegarder\nla fiche" as UC_SAVE_SHEET #D5F5E3
+
+  ' ----------------------------
+  ' Consultation et export
+  ' ----------------------------
+  usecase "Consulter les\nprésences" as UC_VIEW_PRESENCE
+  usecase "Exporter les\nfiches de présence" as UC_EXPORT
+  usecase "Exporter en PDF" as UC_EXPORT_PDF #FDE8D8
+  usecase "Exporter en CSV" as UC_EXPORT_CSV #FDE8D8
+}
+
+' ============================================================
+' ASSOCIATIONS : Acteurs → Cas d'utilisation
+' ============================================================
+Admin --> UC_AUTH
+Admin --> UC_MANAGE_STUDENTS
+Admin --> UC_MANAGE_CLASSES
+
+Teacher --> UC_AUTH
+Teacher --> UC_TAKE_PRESENCE
+Teacher --> UC_VIEW_PRESENCE
+Teacher --> UC_EXPORT
+
+Rekognition --> UC_RECOGNIZE_FACES
+
+' ============================================================
+' RELATIONS «include» et «extend»
+' ============================================================
+
+' Gestion des étudiants
+UC_MANAGE_STUDENTS ..> UC_ADD_STUDENT      : <<include>>
+UC_MANAGE_STUDENTS ..> UC_MOD_STUDENT      : <<include>>
+UC_MANAGE_STUDENTS ..> UC_DEL_STUDENT      : <<include>>
+UC_MANAGE_STUDENTS ..> UC_LIST_STUDENTS    : <<extend>>
+
+' Gestion des classes
+UC_MANAGE_CLASSES ..> UC_CREATE_CLASS      : <<include>>
+UC_MANAGE_CLASSES ..> UC_MOD_CLASS         : <<include>>
+UC_MANAGE_CLASSES ..> UC_DEL_CLASS         : <<include>>
+UC_MANAGE_CLASSES ..> UC_ASSOC_STUDENTS    : <<include>>
+
+' Prise de présence
+UC_TAKE_PRESENCE  ..> UC_IMPORT_MEDIA      : <<include>>
+UC_TAKE_PRESENCE  ..> UC_RECOGNIZE_FACES   : <<include>>
+UC_RECOGNIZE_FACES ..> UC_MANUAL_CORRECT   : <<extend>>
+UC_RECOGNIZE_FACES ..> UC_SAVE_SHEET       : <<include>>
+
+' Export
+UC_EXPORT ..> UC_EXPORT_PDF                : <<extend>>
+UC_EXPORT ..> UC_EXPORT_CSV                : <<extend>>
+
+' ============================================================
+' NOTE
+' ============================================================
+note right of UC_ADD_STUDENT
+  La photo de l'étudiant est
+  indexée dans la collection
+  Amazon Rekognition via
+  l'opération IndexFaces
+end note
+
+note right of UC_RECOGNIZE_FACES
+  Appels API Rekognition :
+  • DetectFaces
+  • SearchFacesByImage
+end note
+
+@enduml
