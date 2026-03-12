@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Cognito — Membre A</title>
+  <!-- No external dependencies — uses native fetch() + Cognito public REST API -->
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.5rem;
+      color: #7dd3fc;
+      margin-bottom: 0.4rem;
+    }
+    .subtitle {
+      text-align: center;
+      font-size: 0.8rem;
+      color: #64748b;
+      margin-bottom: 2rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1.5rem;
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    .card h2 {
+      font-size: 1rem;
+      color: #7dd3fc;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .card h2 .badge {
+      font-size: 0.65rem;
+      background: #334155;
+      color: #94a3b8;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.78rem;
+      color: #94a3b8;
+      margin-bottom: 0.3rem;
+      margin-top: 0.8rem;
+    }
+    input {
+      width: 100%;
+      padding: 0.55rem 0.75rem;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #e2e8f0;
+      font-size: 0.9rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus { border-color: #7dd3fc; }
+
+    button {
+      margin-top: 1rem;
+      width: 100%;
+      padding: 0.65rem;
+      background: #0ea5e9;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: #0284c7; }
+    button:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
+
+    .result {
+      margin-top: 1rem;
+      font-size: 0.78rem;
+      padding: 0.75rem;
+      border-radius: 8px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      min-height: 2.5rem;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      display: none;
+    }
+    .result.ok   { border-color: #22c55e; color: #86efac; display: block; }
+    .result.err  { border-color: #ef4444; color: #fca5a5; display: block; }
+    .result.info { border-color: #7dd3fc; color: #bae6fd; display: block; }
+
+    /* Config badge */
+    .config-info {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1rem 1.5rem;
+      max-width: 960px;
+      margin: 0 auto 1.5rem;
+      font-size: 0.78rem;
+      color: #64748b;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 2rem;
+    }
+    .config-info span { color: #7dd3fc; }
+
+    /* JWT box */
+    .token-box {
+      max-width: 960px;
+      margin: 1.5rem auto 0;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    .token-box h2 { font-size: 1rem; color: #7dd3fc; margin-bottom: 0.75rem; }
+    #tokenDisplay {
+      font-size: 0.7rem;
+      word-break: break-all;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 0.75rem;
+      color: #94a3b8;
+      min-height: 3rem;
+    }
+    #tokenDisplay.visible { color: #86efac; border-color: #22c55e; }
+
+    #signOutBtn {
+      max-width: 960px;
+      margin: 1rem auto 0;
+      display: none;
+      background: #dc2626;
+    }
+    #signOutBtn:hover { background: #b91c1c; }
+  </style>
+</head>
+<body>
+
+  <h1>🔐 Test Configuration Cognito — Membre A</h1>
+  <p class="subtitle">Mini-frontend de vérification · aucune dépendance externe · appels REST directs</p>
+
+  <!-- Config info banner -->
+  <div class="config-info">
+    <div>User Pool ID : <span id="cfgPoolId"></span></div>
+    <div>Client ID : <span id="cfgClientId"></span></div>
+    <div>Région : <span id="cfgRegion"></span></div>
+  </div>
+
+  <div class="grid">
+
+    <!-- SIGN UP -->
+    <div class="card">
+      <h2>📝 Inscription <span class="badge">Sign Up</span></h2>
+      <label>Adresse e-mail</label>
+      <input type="email" id="signupEmail" placeholder="test@example.com" />
+      <label>Mot de passe <small style="color:#64748b">(min 8 car., maj, chiffre, symbole)</small></label>
+      <input type="password" id="signupPassword" placeholder="MonMdp@2026" />
+      <button id="signupBtn" onclick="doSignUp()">Créer le compte</button>
+      <div class="result" id="signupResult"></div>
+    </div>
+
+    <!-- CONFIRM -->
+    <div class="card">
+      <h2>✉️ Confirmation <span class="badge">Verify Email</span></h2>
+      <label>Adresse e-mail (même que ci-dessus)</label>
+      <input type="email" id="confirmEmail" placeholder="test@example.com" />
+      <label>Code reçu par e-mail</label>
+      <input type="text" id="confirmCode" placeholder="123456" maxlength="10" />
+      <button id="confirmBtn" onclick="doConfirm()">Confirmer le compte</button>
+      <div class="result" id="confirmResult"></div>
+    </div>
+
+    <!-- SIGN IN -->
+    <div class="card">
+      <h2>🔑 Connexion <span class="badge">Sign In</span></h2>
+      <label>Adresse e-mail</label>
+      <input type="email" id="signinEmail" placeholder="test@example.com" />
+      <label>Mot de passe</label>
+      <input type="password" id="signinPassword" placeholder="MonMdp@2026" />
+      <button id="signinBtn" onclick="doSignIn()">Se connecter</button>
+      <div class="result" id="signinResult"></div>
+    </div>
+
+    <!-- RESEND CODE -->
+    <div class="card">
+      <h2>🔄 Renvoyer le code <span class="badge">Resend</span></h2>
+      <label>Adresse e-mail</label>
+      <input type="email" id="resendEmail" placeholder="test@example.com" />
+      <button id="resendBtn" onclick="doResend()">Renvoyer le code</button>
+      <div class="result" id="resendResult"></div>
+    </div>
+
+  </div>
+
+  <!-- JWT Token display -->
+  <div class="token-box">
+    <h2>🎫 Token JWT (IdToken) — affiché après connexion réussie</h2>
+    <div id="tokenDisplay">— En attente de connexion —</div>
+  </div>
+
+  <!-- Sign out -->
+  <button id="signOutBtn" onclick="doSignOut()">Se déconnecter</button>
+
+<script>
+  // ─── Configuration Cognito ──────────────────────────────────────────────────
+  const CFG = {
+    region:       'us-east-1',
+    userPoolId:   'us-east-1_SBY9LgqaI',
+    clientId:     '11as6kakgkthibrv7rjvrsget2',
+    // Client secret — requis car le App Client Cognito est configuré avec un secret.
+    // Obtenez-le dans AWS Console → Cognito → User Pools → App clients → Afficher le secret.
+    clientSecret: 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET',
+  };
+  // ────────────────────────────────────────────────────────────────────────────
+
+  // ─── SECRET_HASH (HMAC-SHA256) — obligatoire quand clientSecret est activé ──
+  async function computeSecretHash(username) {
+    if (!CFG.clientSecret || CFG.clientSecret === 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET') {
+      throw new Error(
+        'clientSecret non configuré. Remplacez CFG.clientSecret dans index.html par ' +
+        'la valeur affichée dans AWS Console → Cognito → App clients → Afficher le secret client.'
+      );
+    }
+    const message = new TextEncoder().encode(username + CFG.clientId);
+    const keyMaterial = new TextEncoder().encode(CFG.clientSecret);
+    const key = await crypto.subtle.importKey(
+      'raw',
+      keyMaterial,
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const signature = await crypto.subtle.sign('HMAC', key, message);
+    return btoa(Array.from(new Uint8Array(signature), b => String.fromCharCode(b)).join(''));
+  }
+  // ────────────────────────────────────────────────────────────────────────────
+
+  const ENDPOINT = `https://cognito-idp.${CFG.region}.amazonaws.com/`;
+
+  // Populate config banner
+  document.getElementById('cfgPoolId').textContent   = CFG.userPoolId;
+  document.getElementById('cfgClientId').textContent = CFG.clientId;
+  document.getElementById('cfgRegion').textContent   = CFG.region;
+
+  // Session state (stored in memory + sessionStorage)
+  const SESSION_KEY = 'cognitoTestIdToken';
+
+  // ─── Core helper — raw Cognito REST call ────────────────────────────────────
+  async function cognitoRequest(target, body) {
+    const response = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      // Cognito error shape: { __type: "...", message: "..." }
+      const msg = data.message || data.Message || data.__type || 'Erreur inconnue';
+      throw new Error(`[${data.__type || response.status}] ${msg}`);
+    }
+
+    return data;
+  }
+
+  // ─── UI helpers ─────────────────────────────────────────────────────────────
+  function setResult(id, type, msg) {
+    const el = document.getElementById(id);
+    el.className = 'result ' + type;
+    el.textContent = msg;
+  }
+
+  function setBtn(id, disabled, label) {
+    const btn = document.getElementById(id);
+    btn.disabled = disabled;
+    if (label) btn.textContent = label;
+  }
+
+  function decodeJwtPayload(token) {
+    try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); }
+    catch (_) { return {}; }
+  }
+
+  function showSession(idToken) {
+    const payload = decodeJwtPayload(idToken);
+    const tokenEl = document.getElementById('tokenDisplay');
+    tokenEl.textContent = idToken;
+    tokenEl.className = 'visible';
+    sessionStorage.setItem(SESSION_KEY, idToken);
+
+    const signOutBtn = document.getElementById('signOutBtn');
+    signOutBtn.style.display = 'block';
+    signOutBtn.textContent =
+      'Se déconnecter (' + (payload.email || payload['cognito:username'] || '—') + ')';
+
+    return payload;
+  }
+
+  function clearSession() {
+    sessionStorage.removeItem(SESSION_KEY);
+    const tokenEl = document.getElementById('tokenDisplay');
+    tokenEl.textContent = '— Déconnecté —';
+    tokenEl.className = '';
+    document.getElementById('signOutBtn').style.display = 'none';
+  }
+
+  // ─── Sign Up ─────────────────────────────────────────────────────────────────
+  async function doSignUp() {
+    const email    = document.getElementById('signupEmail').value.trim();
+    const password = document.getElementById('signupPassword').value;
+
+    if (!email || !password) {
+      return setResult('signupResult', 'err', '⚠️ Veuillez remplir l\'e-mail et le mot de passe.');
+    }
+
+    setBtn('signupBtn', true, 'Inscription en cours…');
+    setResult('signupResult', 'info', '⏳ Inscription en cours…');
+
+    try {
+      const data = await cognitoRequest('SignUp', {
+        ClientId:   CFG.clientId,
+        SecretHash: await computeSecretHash(email),
+        Username:   email,
+        Password:   password,
+        UserAttributes: [{ Name: 'email', Value: email }],
+      });
+
+      document.getElementById('confirmEmail').value = email;
+
+      setResult('signupResult', 'ok',
+        '✅ Compte créé !\n' +
+        'UserSub : ' + data.UserSub + '\n' +
+        'Confirmation requise : ' + data.UserConfirmed + '\n\n' +
+        'Un code de vérification a été envoyé à ' + email + '.\n' +
+        'Remplissez la carte "Confirmation" ci-dessus.'
+      );
+    } catch (err) {
+      setResult('signupResult', 'err', '❌ ' + err.message);
+    } finally {
+      setBtn('signupBtn', false, 'Créer le compte');
+    }
+  }
+
+  // ─── Confirm Sign Up ─────────────────────────────────────────────────────────
+  async function doConfirm() {
+    const email = document.getElementById('confirmEmail').value.trim();
+    const code  = document.getElementById('confirmCode').value.trim();
+
+    if (!email || !code) {
+      return setResult('confirmResult', 'err', '⚠️ Veuillez remplir l\'e-mail et le code.');
+    }
+
+    setBtn('confirmBtn', true, 'Confirmation en cours…');
+    setResult('confirmResult', 'info', '⏳ Confirmation en cours…');
+
+    try {
+      await cognitoRequest('ConfirmSignUp', {
+        ClientId:         CFG.clientId,
+        SecretHash:       await computeSecretHash(email),
+        Username:         email,
+        ConfirmationCode: code,
+      });
+
+      document.getElementById('signinEmail').value = email;
+
+      setResult('confirmResult', 'ok',
+        '✅ Compte confirmé !\nVous pouvez maintenant vous connecter.'
+      );
+    } catch (err) {
+      setResult('confirmResult', 'err', '❌ ' + err.message);
+    } finally {
+      setBtn('confirmBtn', false, 'Confirmer le compte');
+    }
+  }
+
+  // ─── Resend Confirmation Code ─────────────────────────────────────────────
+  async function doResend() {
+    const email = document.getElementById('resendEmail').value.trim();
+
+    if (!email) {
+      return setResult('resendResult', 'err', '⚠️ Veuillez entrer votre adresse e-mail.');
+    }
+
+    setBtn('resendBtn', true, 'Envoi en cours…');
+    setResult('resendResult', 'info', '⏳ Envoi en cours…');
+
+    try {
+      await cognitoRequest('ResendConfirmationCode', {
+        ClientId:   CFG.clientId,
+        SecretHash: await computeSecretHash(email),
+        Username:   email,
+      });
+
+      setResult('resendResult', 'ok', '✅ Code de confirmation renvoyé à ' + email);
+    } catch (err) {
+      setResult('resendResult', 'err', '❌ ' + err.message);
+    } finally {
+      setBtn('resendBtn', false, 'Renvoyer le code');
+    }
+  }
+
+  // ─── Sign In (InitiateAuth — USER_PASSWORD_AUTH) ─────────────────────────────
+  async function doSignIn() {
+    const email    = document.getElementById('signinEmail').value.trim();
+    const password = document.getElementById('signinPassword').value;
+
+    if (!email || !password) {
+      return setResult('signinResult', 'err', '⚠️ Veuillez remplir l\'e-mail et le mot de passe.');
+    }
+
+    setBtn('signinBtn', true, 'Connexion en cours…');
+    setResult('signinResult', 'info', '⏳ Connexion en cours…');
+
+    try {
+      const data = await cognitoRequest('InitiateAuth', {
+        AuthFlow:       'USER_PASSWORD_AUTH',
+        ClientId:       CFG.clientId,
+        AuthParameters: {
+          USERNAME:    email,
+          PASSWORD:    password,
+          SECRET_HASH: await computeSecretHash(email),
+        },
+      });
+
+      if (data.ChallengeName) {
+        setResult('signinResult', 'info',
+          '⚠️ Challenge Cognito requis : ' + data.ChallengeName + '\n' +
+          JSON.stringify(data.ChallengeParameters, null, 2)
+        );
+        return;
+      }
+
+      const idToken      = data.AuthenticationResult.IdToken;
+      const accessToken  = data.AuthenticationResult.AccessToken;
+      const refreshToken = data.AuthenticationResult.RefreshToken;
+      const expiresIn    = data.AuthenticationResult.ExpiresIn;
+
+      const payload = showSession(idToken);
+
+      setResult('signinResult', 'ok',
+        '✅ Connecté !\n' +
+        'Utilisateur : ' + (payload.email || email) + '\n' +
+        'Sub (userId) : ' + (payload.sub || '—') + '\n' +
+        'Expire dans : ' + expiresIn + ' s (' +
+          new Date(Date.now() + expiresIn * 1000).toLocaleTimeString('fr-FR') + ')\n\n' +
+        '🔑 AccessToken (début) :\n' + accessToken.substring(0, 60) + '…'
+      );
+
+    } catch (err) {
+      setResult('signinResult', 'err', '❌ ' + err.message);
+    } finally {
+      setBtn('signinBtn', false, 'Se connecter');
+    }
+  }
+
+  // ─── Sign Out ─────────────────────────────────────────────────────────────────
+  function doSignOut() {
+    clearSession();
+    setResult('signinResult', 'info', 'ℹ️ Session locale effacée. Token révoqué côté client.');
+  }
+
+  // ─── Restore session from sessionStorage on load ──────────────────────────
+  window.addEventListener('DOMContentLoaded', () => {
+    const saved = sessionStorage.getItem(SESSION_KEY);
+    if (!saved) return;
+
+    const payload = decodeJwtPayload(saved);
+    const now = Math.floor(Date.now() / 1000);
+
+    if (payload.exp && payload.exp < now) {
+      sessionStorage.removeItem(SESSION_KEY);
+      return;
+    }
+
+    showSession(saved);
+    setResult('signinResult', 'ok',
+      '✅ Session restaurée depuis le cache local\n' +
+      'Utilisateur : ' + (payload.email || '—') + '\n' +
+      'Expire le : ' + new Date((payload.exp || 0) * 1000).toLocaleString('fr-FR')
+    );
+  });
+</script>
+</body>
+</html>
