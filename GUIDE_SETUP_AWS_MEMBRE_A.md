@@ -20,6 +20,7 @@ Ce guide détaille **toutes les étapes à suivre après la création du compte 
 10. [Checklist de validation finale](#10-checklist-de-validation-finale)
 11. [Conventions de nommage des ressources](#11-conventions-de-nommage-des-ressources)
 12. [Références utiles](#12-références-utiles)
+13. [Gérer l'expiration des sessions Learner Lab](#13-gérer-lexpiration-des-sessions-learner-lab)
 
 ---
 
@@ -32,7 +33,7 @@ Ce guide détaille **toutes les étapes à suivre après la création du compte 
 3. Ouvrez le **Learner Lab** et cliquez sur **Start Lab** (le bouton devient vert quand le lab est prêt, cela peut prendre 1–2 min).
 4. Cliquez sur **AWS** (en haut à gauche) pour ouvrir la **console AWS** dans un nouvel onglet.
 
-> ⚠️ **Important :** Les sessions Learner Lab expirent après quelques heures. Pensez à sauvegarder régulièrement votre travail. Les ressources créées (S3, DynamoDB, etc.) persistent entre les sessions, mais les identifiants temporaires changent à chaque démarrage.
+> ⚠️ **Important :** Les sessions Learner Lab expirent après quelques heures. Pensez à sauvegarder régulièrement votre travail. Les ressources créées (S3, DynamoDB, etc.) persistent entre les sessions, mais les identifiants temporaires changent à chaque démarrage. Consultez la [section 13](#13-gérer-lexpiration-des-sessions-learner-lab) pour la procédure complète à suivre lors de la reprise.
 
 ### 1.2 Choisir la région AWS
 
@@ -891,3 +892,155 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 ---
 
 > 💬 **En cas de blocage**, signalez-le immédiatement dans le canal de communication du groupe (WhatsApp/Discord). Tout blocage de plus d'1 heure doit être remonté pour être résolu collectivement (voir règles de collaboration dans `REPARTITION_TACHES.md`).
+
+---
+
+## 13. Gérer l'expiration des sessions Learner Lab
+
+### 13.1 Comprendre ce qui expire et ce qui persiste
+
+Lorsqu'une session Learner Lab expire (généralement après 4 heures d'inactivité ou en fin de lab), **il ne faut pas paniquer** : toutes les ressources AWS que vous avez créées sont préservées.
+
+| Élément | Comportement à l'expiration |
+|---|---|
+| **Bucket S3** (fichiers inclus) | ✅ **Persiste** — aucune action requise |
+| **Collection Rekognition** (visages indexés) | ✅ **Persiste** — aucune action requise |
+| **Tables DynamoDB** (données incluses) | ✅ **Persiste** — aucune action requise |
+| **Fonctions Lambda** (code inclus) | ✅ **Persistent** — aucune action requise |
+| **Rôle IAM et politiques** | ✅ **Persistent** — aucune action requise |
+| **User Pool Cognito** | ✅ **Persiste** — aucune action requise |
+| **API Gateway** (routes et déploiement) | ✅ **Persiste** — aucune action requise |
+| **`AWS_ACCESS_KEY_ID`** | ❌ **Change** — à récupérer au prochain démarrage |
+| **`AWS_SECRET_ACCESS_KEY`** | ❌ **Change** — à récupérer au prochain démarrage |
+| **`AWS_SESSION_TOKEN`** | ❌ **Change** — à récupérer au prochain démarrage |
+| **Console AWS ouverte dans le navigateur** | ❌ **Expire** — à rouvrir depuis le Learner Lab |
+
+> En résumé : **seuls les identifiants temporaires expirent**. Toute l'infrastructure (S3, DynamoDB, Rekognition, Lambda…) reste intacte.
+
+---
+
+### 13.2 Procédure de reprise après expiration de session
+
+Suivez ces étapes à chaque fois que vous reprenez une session Learner Lab :
+
+#### Étape 1 — Redémarrer le Learner Lab
+
+1. Connectez-vous sur [awsacademy.instructure.com](https://awsacademy.instructure.com).
+2. Accédez à votre cours **AWS Academy Machine Learning Foundations**.
+3. Ouvrez le **Learner Lab** et cliquez sur **Start Lab**.
+4. Attendez que le bouton devienne **vert** (1–2 min).
+5. Cliquez sur **AWS** pour rouvrir la console AWS dans un nouvel onglet.
+
+#### Étape 2 — Récupérer les nouveaux identifiants temporaires
+
+1. Dans le Learner Lab, cliquez sur **AWS Details**.
+2. Notez ou copiez les trois nouvelles valeurs :
+   - `AWS_ACCESS_KEY_ID`
+   - `AWS_SECRET_ACCESS_KEY`
+   - `AWS_SESSION_TOKEN`
+
+#### Étape 3 — Mettre à jour les identifiants sur votre machine locale (CLI)
+
+Si vous utilisez **AWS CLI** sur votre machine locale, mettez à jour le profil avec les nouvelles valeurs :
+
+```bash
+aws configure set aws_access_key_id <NOUVEAU_AWS_ACCESS_KEY_ID>
+aws configure set aws_secret_access_key <NOUVEAU_AWS_SECRET_ACCESS_KEY>
+aws configure set aws_session_token <NOUVEAU_AWS_SESSION_TOKEN>
+aws configure set region us-east-1
+```
+
+Vérifiez que les identifiants sont valides :
+
+```bash
+aws sts get-caller-identity
+```
+
+**Réponse attendue :**
+```json
+{
+    "UserId": "AROAXXXXXXXXXXXXXXXXX:user...",
+    "Account": "XXXXXXXXXXXX",
+    "Arn": "arn:aws:sts::XXXXXXXXXXXX:assumed-role/..."
+}
+```
+
+Si cette commande retourne une erreur, les identifiants n'ont pas été mis à jour correctement — recommencez l'étape 2.
+
+#### Étape 4 — Vérifier que les ressources sont toujours présentes
+
+Après une reprise de session, confirmez rapidement que vos ressources sont intactes avec les commandes CLI suivantes :
+
+```bash
+# Vérifier le bucket S3
+aws s3 ls s3://presences-faciales-photos-2026
+
+# Vérifier la collection Rekognition
+aws rekognition list-collections --region us-east-1
+
+# Vérifier les tables DynamoDB
+aws dynamodb list-tables --region us-east-1
+
+# Vérifier les fonctions Lambda
+aws lambda list-functions --region us-east-1 --query 'Functions[].FunctionName'
+```
+
+Si toutes ces commandes retournent les ressources attendues, vous pouvez reprendre votre travail normalement.
+
+#### Étape 5 — Mettre à jour les variables d'environnement Lambda (si nécessaire)
+
+En règle générale, les fonctions Lambda n'utilisent **pas** les identifiants temporaires de votre session — elles utilisent le **rôle IAM** (`lambda-presences-faciales-role`) qui leur est attaché, et ce rôle persiste entre les sessions. Aucune mise à jour n'est normalement requise pour les Lambdas.
+
+> ⚠️ **Exception :** si vous avez codé en dur des identifiants temporaires dans les variables d'environnement Lambda (ce qui est à éviter), vous devrez les mettre à jour manuellement dans la console Lambda → onglet **Configuration** → **Environment variables**.
+
+---
+
+### 13.3 Bonnes pratiques pour limiter les interruptions
+
+Adoptez ces habitudes pour travailler efficacement malgré l'expiration des sessions :
+
+1. **Ne codez jamais les identifiants temporaires en dur** dans votre code Lambda ou front-end. Utilisez systématiquement :
+   - Le rôle IAM attaché à Lambda (côté backend).
+   - La configuration AWS CLI mise à jour (côté local).
+
+2. **Sauvegardez votre code sur GitHub à chaque fin de séance** (au moins un `git push` par session de travail). Les ressources AWS persistent, mais votre code local ne sera préservé que si vous le versionnez.
+
+3. **Notez les noms de vos ressources** une seule fois (dans le fichier `REPARTITION_TACHES.md` ou dans un fichier `.env.example`) pour ne pas devoir les rechercher à chaque reprise :
+   - Nom du bucket S3
+   - ID de la collection Rekognition
+   - Noms des tables DynamoDB
+   - User Pool ID et Client ID Cognito
+   - URL de l'API Gateway
+
+4. **Planifiez vos sessions de travail** sur des créneaux suffisamment longs pour accomplir une étape complète. Une session Learner Lab dure généralement jusqu'à 4 heures — cela correspond à une journée de développement dans notre planning.
+
+5. **Évitez de laisser la session expirer en plein milieu d'une opération critique** (indexation de nombreux visages, déploiement d'une Lambda). Vérifiez le temps restant dans l'interface du Learner Lab avant de démarrer une longue opération.
+
+---
+
+### 13.4 Résolution des problèmes courants après reprise
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| `ExpiredTokenException` dans les logs | Identifiants CLI non mis à jour | Exécutez l'étape 3 ci-dessus (mettre à jour les identifiants) |
+| `InvalidClientTokenId` | Mauvaise clé d'accès copiée | Rouvrez **AWS Details** et recopiez les identifiants |
+| La console AWS affiche une erreur d'accès | Session console expirée | Fermez l'onglet, retournez dans le Learner Lab et cliquez à nouveau sur **AWS** |
+| Les ressources semblent manquantes dans la console | Mauvaise région sélectionnée | Vérifiez que `us-east-1` est bien sélectionné en haut à droite de la console AWS |
+| `NoCredentialsError` dans le code Python local | Variables d'environnement non définies | Exportez les variables dans le terminal : `export AWS_ACCESS_KEY_ID=...` |
+
+---
+
+### 13.5 Exporter rapidement les identifiants (Linux / macOS)
+
+Pour gagner du temps, copiez le bloc ci-dessous dans votre terminal en remplaçant les valeurs par celles affichées dans **AWS Details** :
+
+```bash
+export AWS_ACCESS_KEY_ID="<votre_access_key_id>"
+export AWS_SECRET_ACCESS_KEY="<votre_secret_access_key>"
+export AWS_SESSION_TOKEN="<votre_session_token>"
+export AWS_DEFAULT_REGION="us-east-1"
+```
+
+Ces variables d'environnement seront utilisées automatiquement par AWS CLI et boto3 pour la durée de la session terminal.
+
+> ⚠️ Ces variables sont temporaires : elles disparaissent à la fermeture du terminal. Si vous ouvrez un nouveau terminal, répétez cette étape.
