@@ -9,6 +9,13 @@ Page HTML **autonome** (aucune dépendance, aucun build) pour vérifier que la c
 | Région         | `us-east-1`                   |
 | User Pool ID   | `us-east-1_SBY9LgqaI`        |
 | Client ID      | `11as6kakgkthibrv7rjvrsget2`  |
+| Client Secret  | *(à renseigner dans `CFG.clientSecret` de `index.html`)* |
+
+> **Important — SECRET_HASH** : le App Client Cognito est configuré **avec** un secret.
+> Avant d'utiliser cette page, remplacez `REMPLACEZ_PAR_VOTRE_CLIENT_SECRET` dans la variable `CFG` (ligne `clientSecret`) par la valeur affichée dans :
+> **AWS Console → Cognito → User Pools → `us-east-1_SBY9LgqaI` → App clients → `11as6kakgkthibrv7rjvrsget2` → Afficher le secret client**
+>
+> La page calcule automatiquement le `SECRET_HASH` (HMAC-SHA256 via Web Crypto API) et l'inclut dans chaque appel Cognito.
 
 ## Comment l'utiliser
 
@@ -47,4 +54,5 @@ python3 -m http.server 8080 --directory frontend-test
 
 - **Aucun SDK externe** : les appels sont faits directement vers `https://cognito-idp.us-east-1.amazonaws.com/` via `fetch()`.
 - **`USER_PASSWORD_AUTH`** doit être activé dans le client d'application Cognito (App Client). Si vous obtenez une erreur `NotAuthorizedException: Incorrect username or password` ou `InvalidParameterException`, vérifiez que ce flux est bien activé dans la console AWS → Cognito → App clients → Edit → Auth flows.
+- **`SECRET_HASH`** : lorsque le App Client Cognito est configuré avec un secret, chaque appel API doit inclure un `SECRET_HASH` calculé avec HMAC-SHA256. Cette page calcule ce hash automatiquement via l'API `crypto.subtle` du navigateur (Web Crypto API — disponible en HTTPS ou sur `localhost`). Renseignez `CFG.clientSecret` avec la valeur du secret client disponible dans la console AWS.
 - Le token est sauvegardé dans `sessionStorage` et restauré automatiquement au rechargement de la page (tant qu'il n'est pas expiré).

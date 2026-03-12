@@ -229,10 +229,35 @@
 <script>
   // ─── Configuration Cognito ──────────────────────────────────────────────────
   const CFG = {
-    region:     'us-east-1',
-    userPoolId: 'us-east-1_SBY9LgqaI',
-    clientId:   '11as6kakgkthibrv7rjvrsget2',
+    region:       'us-east-1',
+    userPoolId:   'us-east-1_SBY9LgqaI',
+    clientId:     '11as6kakgkthibrv7rjvrsget2',
+    // Client secret — requis car le App Client Cognito est configuré avec un secret.
+    // Obtenez-le dans AWS Console → Cognito → User Pools → App clients → Afficher le secret.
+    clientSecret: 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET',
   };
+  // ────────────────────────────────────────────────────────────────────────────
+
+  // ─── SECRET_HASH (HMAC-SHA256) — obligatoire quand clientSecret est activé ──
+  async function computeSecretHash(username) {
+    if (!CFG.clientSecret || CFG.clientSecret === 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET') {
+      throw new Error(
+        'clientSecret non configuré. Remplacez CFG.clientSecret dans index.html par ' +
+        'la valeur affichée dans AWS Console → Cognito → App clients → Afficher le secret client.'
+      );
+    }
+    const message = new TextEncoder().encode(username + CFG.clientId);
+    const keyMaterial = new TextEncoder().encode(CFG.clientSecret);
+    const key = await crypto.subtle.importKey(
+      'raw',
+      keyMaterial,
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const signature = await crypto.subtle.sign('HMAC', key, message);
+    return btoa(Array.from(new Uint8Array(signature), b => String.fromCharCode(b)).join(''));
+  }
   // ────────────────────────────────────────────────────────────────────────────
 
   const ENDPOINT = `https://cognito-idp.${CFG.region}.amazonaws.com/`;
@@ -322,9 +347,10 @@
 
     try {
       const data = await cognitoRequest('SignUp', {
-        ClientId: CFG.clientId,
-        Username: email,
-        Password: password,
+        ClientId:   CFG.clientId,
+        SecretHash: await computeSecretHash(email),
+        Username:   email,
+        Password:   password,
         UserAttributes: [{ Name: 'email', Value: email }],
       });
 
@@ -359,6 +385,7 @@
     try {
       await cognitoRequest('ConfirmSignUp', {
         ClientId:         CFG.clientId,
+        SecretHash:       await computeSecretHash(email),
         Username:         email,
         ConfirmationCode: code,
       });
@@ -388,8 +415,9 @@
 
     try {
       await cognitoRequest('ResendConfirmationCode', {
-        ClientId: CFG.clientId,
-        Username: email,
+        ClientId:   CFG.clientId,
+        SecretHash: await computeSecretHash(email),
+        Username:   email,
       });
 
       setResult('resendResult', 'ok', '✅ Code de confirmation renvoyé à ' + email);
@@ -417,8 +445,9 @@
         AuthFlow:       'USER_PASSWORD_AUTH',
         ClientId:       CFG.clientId,
         AuthParameters: {
-          USERNAME: email,
-          PASSWORD: password,
+          USERNAME:    email,
+          PASSWORD:    password,
+          SECRET_HASH: await computeSecretHash(email),
         },
       });
 
