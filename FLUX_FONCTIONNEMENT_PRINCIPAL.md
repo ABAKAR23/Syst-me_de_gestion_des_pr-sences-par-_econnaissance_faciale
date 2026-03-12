@@ -2,7 +2,10 @@
 ## Système de Gestion des Présences Élèves par Reconnaissance Faciale
 
 **Cours :** AWS Academy Machine Learning Foundations  
-**Projet :** Gestion des Présences par Reconnaissance Faciale avec Amazon Rekognition
+**Projet :** Gestion des Présences par Reconnaissance Faciale avec Amazon Rekognition  
+**Région AWS :** `us-east-1` (US East — N. Virginia)
+
+> Ce document décrit le flux de fonctionnement principal tel qu'implémenté par le **Membre A** (Architecte Cloud). Les noms de ressources, les schémas de données et les appels d'API sont conformes au [`GUIDE_SETUP_AWS_MEMBRE_A.md`](GUIDE_SETUP_AWS_MEMBRE_A.md).
 
 ---
 
@@ -21,6 +24,25 @@ Ce document décrit en détail le flux de fonctionnement principal du système, 
 
 ---
 
+## Ressources AWS utilisées
+
+| Ressource | Nom |
+|---|---|
+| Bucket S3 | `presences-faciales-photos-2026` |
+| Dossier photos étudiants | `photos-etudiants/` |
+| Dossier photos présences | `photos-presences/{className}/{date}/` |
+| Collection Rekognition | `etudiants-collection` |
+| Table DynamoDB étudiants | `students` |
+| Table DynamoDB présences | `presences` |
+| Rôle IAM Lambda | `lambda-presences-faciales-role` |
+| Lambda 1 | `IndexFaces` |
+| Lambda 2 | `SearchFacesByImage` |
+| Lambda 3 | `ManageStudents` |
+| User Pool Cognito | `presences-faciales-userpool` |
+| API Gateway | `presences-faciales-api` (stage : `prod`) |
+
+---
+
 ## Flux 1 — Authentification (UC-01)
 
 ### Acteurs concernés
@@ -29,7 +51,7 @@ Ce document décrit en détail le flux de fonctionnement principal du système, 
 
 ### Description
 
-L'accès à l'application est sécurisé via **Amazon Cognito**. Chaque utilisateur doit s'authentifier avant d'accéder aux fonctionnalités du système.
+L'accès à l'application est sécurisé via **Amazon Cognito** (`presences-faciales-userpool`). Chaque utilisateur doit s'authentifier avant d'accéder aux fonctionnalités du système.
 
 ### Étapes détaillées
 
@@ -59,48 +81,67 @@ L'accès à l'application est sécurisé via **Amazon Cognito**. Chaque utilisat
 
 ### Description
 
-Avant toute prise de présence, l'administrateur doit enregistrer les étudiants dans le système et indexer leurs visages dans la **collection Amazon Rekognition**.
+Avant toute prise de présence, l'administrateur doit enregistrer les étudiants dans le système et indexer leurs visages dans la **collection Amazon Rekognition** (`etudiants-collection`).
 
 ### Étapes détaillées
 
 ```
 1. L'administrateur accède à la page « Gestion des Étudiants ».
 2. Il clique sur « Ajouter un étudiant ».
-3. Il renseigne les informations : Nom, Prénom, Classe, Photo d'identité.
-4. Il confirme le consentement RGPD de l'étudiant (case à cocher obligatoire).
-5. Le formulaire est soumis :
-   a. La photo est téléversée dans Amazon S3
-      (dossier : photos-etudiants/).
-   b. Une requête est envoyée à AWS Lambda via API Gateway.
-6. Lambda appelle Amazon Rekognition — IndexFaces :
+3. Il renseigne : Nom (lastName), Prénom (firstName), Classe (className),
+   Photo d'identité (imageBase64).
+4. Le formulaire est soumis via une requête POST vers l'API Gateway :
+   POST https://<api-id>.execute-api.us-east-1.amazonaws.com/prod/students/index
+   Body JSON :
+   {
+     "firstName"  : "Pierre",
+     "lastName"   : "Dupont",
+     "className"  : "Terminale-A",
+     "imageBase64": "<photo encodée en base64>"
+   }
+5. La fonction Lambda `IndexFaces` (Python 3.12, timeout 30 s) est déclenchée.
+   Elle effectue les opérations suivantes :
+
+   a. Génère un identifiant unique : studentId = uuid.uuid4()
+   b. Décode la photo et l'uploade dans S3 :
+      Clé S3 : photos-etudiants/{studentId}.jpg
+      Bucket : presences-faciales-photos-2026
+   c. Indexe le visage dans la collection Rekognition :
    ┌─────────────────────────────────────────────────────────────────┐
    │  rekognition.index_faces(                                       │
-   │      CollectionId = 'etudiants-collection',                     │
-   │      Image = { 'S3Object': { Bucket, Key } },                   │
-   │      ExternalImageId = 'student_id',                            │
-   │      MaxFaces = 1                                               │
+   │      CollectionId    = 'etudiants-collection',                  │
+   │      Image           = { 'S3Object': { Bucket, Key } },         │
+   │      ExternalImageId = studentId,   ← clé de résolution        │
+   │      MaxFaces        = 1,                                       │
+   │      QualityFilter   = 'AUTO'                                   │
    │  )                                                              │
+   │  → Retourne : FaceRecords[{ Face: { FaceId, ... } }]            │
    └─────────────────────────────────────────────────────────────────┘
-7. Rekognition extrait le vecteur de caractéristiques du visage
-   et retourne un FaceId unique.
-8. Lambda enregistre le profil de l'étudiant dans DynamoDB
-   (table : students) :
+   d. Récupère le faceId dans la réponse Rekognition.
+   e. Enregistre le profil de l'étudiant dans DynamoDB (table : students) :
    {
-     student_id    : "STU001",
-     name          : "Dupont",
-     first_name    : "Pierre",
-     class_id      : "6A",
-     face_id       : "af3d-4c2e-...",   ← identifiant Rekognition
-     photo_s3_path : "s3://bucket/photos-etudiants/STU001.jpg",
-     consent_status: "APPROVED",
-     created_date  : "2026-03-12"
+     "studentId"  : "<uuid>",
+     "firstName"  : "Pierre",
+     "lastName"   : "Dupont",
+     "className"  : "Terminale-A",
+     "photoS3Key" : "photos-etudiants/<uuid>.jpg",
+     "faceId"     : "<uuid-rekognition>",
+     "createdAt"  : "2026-03-12T09:00:00+00:00"
    }
-9. Un message de confirmation est affiché à l'administrateur.
+6. La Lambda retourne une réponse JSON au front-end :
+   { "message": "Étudiant indexé avec succès.", "studentId": "...", "faceId": "..." }
+7. Un message de confirmation est affiché à l'administrateur.
 ```
 
+> ⚠️ Si aucun visage n'est détecté dans la photo (mauvaise qualité, pas de visage),
+> Rekognition retourne une liste `FaceRecords` vide. La Lambda retourne alors une
+> erreur 400 : `"Aucun visage détecté dans la photo."`.
+
 ### Résultat
-- L'étudiant est enregistré dans la base de données.
-- Son visage est indexé dans la collection Rekognition et prêt à être reconnu.
+- L'étudiant est enregistré dans DynamoDB (table `students`).
+- Son `faceId` est indexé dans la collection Rekognition et prêt à être reconnu.
+- L'`ExternalImageId` étant égal au `studentId`, aucune requête DynamoDB
+  supplémentaire ne sera nécessaire lors de la reconnaissance.
 
 ---
 
@@ -112,104 +153,136 @@ C'est le **flux principal** du système. Il se déroule en quatre sous-étapes.
 
 ```
 1. L'enseignant se connecte et accède à la page « Prise de Présence ».
-2. Il sélectionne sa classe dans la liste déroulante.
-3. Il importe une photo (ou vidéo) de la salle de classe depuis son appareil.
-4. Le fichier est téléversé dans Amazon S3
-   (dossier : photos-presences/).
-5. L'upload vers S3 déclenche automatiquement une fonction AWS Lambda
-   via un événement S3 (S3 Event Notification).
+2. Il sélectionne sa classe dans la liste déroulante (ex : "Terminale-A").
+3. Il importe une photo de la salle de classe depuis son appareil
+   (la photo est encodée en base64 côté front-end).
+4. Le front-end envoie une requête POST à l'API Gateway :
+   POST https://<api-id>.execute-api.us-east-1.amazonaws.com/prod/presences
+   Body JSON :
+   {
+     "imageBase64": "<photo de classe encodée en base64>",
+     "className"  : "Terminale-A",
+     "date"       : "2026-03-12"
+   }
+5. La fonction Lambda `SearchFacesByImage` (Python 3.12, timeout 30 s)
+   est déclenchée par l'API Gateway.
 ```
+
+> 📝 **Note importante :** la Lambda est déclenchée par un **appel direct à l'API Gateway**
+> (et non par un événement S3). La photo est transmise en base64 dans le corps de la requête.
+> La Lambda upload ensuite la photo dans S3 elle-même, pour archivage.
 
 ### 3.2 — Reconnaissance Faciale (UC-04b)
 
 ```
-Lambda est déclenchée par l'événement S3. Elle orchestre les appels
-à Amazon Rekognition selon les étapes suivantes :
+La fonction Lambda `SearchFacesByImage` orchestre les opérations suivantes :
 
-ÉTAPE A — Détection des visages
-──────────────────────────────
-┌─────────────────────────────────────────────────────────────────┐
-│  rekognition.detect_faces(                                      │
-│      Image = { 'S3Object': { Bucket, Key } }                    │
-│  )                                                              │
-│  → Retourne : liste de FaceDetails (coordonnées, attributs)     │
-└─────────────────────────────────────────────────────────────────┘
-   Lambda récupère tous les visages détectés dans l'image.
+ÉTAPE A — Récupération des étudiants de la classe
+──────────────────────────────────────────────────
+   Lambda interroge DynamoDB (table : students) pour obtenir
+   la liste de tous les étudiants inscrits dans la classe :
+   Scan avec FilterExpression : className = "Terminale-A"
+   → Retourne : { studentId → { firstName, lastName, className, faceId, ... } }
 
-ÉTAPE B — Comparaison avec la collection (pour chaque visage détecté)
-──────────────────────────────────────────────────────────────────────
+ÉTAPE B — Archivage de la photo dans S3
+────────────────────────────────────────
+   Lambda upload la photo dans S3 pour archivage :
+   Clé S3 : photos-presences/{className}/{date}/{presenceId}.jpg
+   Bucket : presences-faciales-photos-2026
+
+ÉTAPE C — Reconnaissance des visages dans la photo
+───────────────────────────────────────────────────
 ┌─────────────────────────────────────────────────────────────────┐
 │  rekognition.search_faces_by_image(                             │
-│      CollectionId = 'etudiants-collection',                     │
-│      Image = { 'S3Object': { Bucket, Key } },                   │
-│      FaceMatchThreshold = 90,                                   │
-│      MaxFaces = 1                                               │
+│      CollectionId        = 'etudiants-collection',              │
+│      Image               = { 'Bytes': image_bytes },            │
+│      MaxFaces            = 50,                                  │
+│      FaceMatchThreshold  = 90.0   ← seuil de similarité (%)    │
 │  )                                                              │
-│  → Retourne : FaceMatches[{ FaceId, Similarity (%) }]           │
+│  → Retourne : FaceMatches[{                                     │
+│        Face: { ExternalImageId (= studentId), Similarity }      │
+│    }]                                                           │
 └─────────────────────────────────────────────────────────────────┘
-   Pour chaque visage, Rekognition cherche la correspondance la plus
-   proche dans la collection et retourne le FaceId avec un score
-   de similarité (confiance).
-
-ÉTAPE C — Résolution des identités
-────────────────────────────────────
-   Lambda interroge DynamoDB (table : students) pour associer
-   chaque FaceId retourné par Rekognition à un étudiant :
-   FaceId "af3d-4c2e-..." → student_id "STU001" (Pierre Dupont, 6A)
+   Rekognition compare tous les visages détectés dans la photo
+   avec la collection et retourne la liste des correspondances.
+   L'ExternalImageId de chaque correspondance est directement
+   le studentId — aucune requête DynamoDB supplémentaire n'est
+   nécessaire pour résoudre l'identité.
 ```
 
 ### 3.3 — Génération de la Fiche de Présence
 
 ```
-Lambda construit la fiche de présence :
+Lambda construit la fiche de présence en comparant :
+  - l'ensemble des étudiants de la classe (récupérés à l'étape A)
+  - la liste des studentId reconnus par Rekognition (étape C)
 
-   1. Étudiants reconnus (Similarité ≥ seuil)  → statut : PRÉSENT
-   2. Visages détectés mais non reconnus        → statut : NON IDENTIFIÉ
-   3. Étudiants inscrits en classe, non détectés → statut : ABSENT
+Pour chaque étudiant de la classe :
+  ├─ studentId dans les FaceMatches → statut : "present"
+  └─ studentId absent des FaceMatches → statut : "absent"
 
-   Exemple de fiche générée :
-   {
-     presence_id   : "PRES_6A_2026-03-12",
-     date          : "2026-03-12",
-     class_id      : "6A",
-     teacher_id    : "PROF001",
-     attendance_list: [
-       { student_id: "STU001", status: "PRÉSENT",       confidence: 98.5 },
-       { student_id: "STU002", status: "PRÉSENT",       confidence: 95.2 },
-       { student_id: "STU003", status: "ABSENT",        confidence: 0    },
-       { student_id: "STU004", status: "NON IDENTIFIÉ", confidence: 72.1 }
-     ],
-     photo_s3_path : "s3://bucket/photos-presences/6A_2026-03-12.jpg",
-     created_date  : "2026-03-12T09:05:30Z"
-   }
+Un enregistrement DynamoDB est créé par étudiant dans la table presences :
+{
+  "presenceId" : "<uuid>",          ← clé de partition (PK)
+  "studentId"  : "<uuid>",          ← clé de tri (SK)
+  "className"  : "Terminale-A",
+  "date"       : "2026-03-12",
+  "status"     : "present" | "absent",
+  "timestamp"  : "2026-03-12T09:05:30+00:00"
+}
 
-   La fiche est enregistrée dans DynamoDB (table : presences).
-   Les résultats sont retournés au front-end via API Gateway.
+La Lambda retourne la fiche consolidée au front-end via API Gateway :
+{
+  "presenceId"   : "<uuid>",
+  "className"    : "Terminale-A",
+  "date"         : "2026-03-12",
+  "totalStudents": 28,
+  "presentCount" : 25,
+  "absentCount"  : 3,
+  "presences"    : [
+    { "studentId": "...", "firstName": "Pierre", "lastName": "Dupont",  "status": "present" },
+    { "studentId": "...", "firstName": "Marie",  "lastName": "Martin",  "status": "absent"  },
+    ...
+  ]
+}
 ```
 
 ### 3.4 — Correction Manuelle et Validation (UC-04c / UC-04d)
 
 ```
 1. L'enseignant visualise la fiche de présence générée automatiquement.
-2. Si des erreurs de reconnaissance sont détectées, il peut :
-   ├─ Modifier le statut d'un étudiant (PRÉSENT ↔ ABSENT).
-   ├─ Identifier manuellement un visage « NON IDENTIFIÉ ».
-   └─ Corriger un faux positif (étudiant marqué présent à tort).
+2. Si des erreurs de reconnaissance sont détectées, il peut corriger
+   le statut d'un étudiant (present ↔ absent).
 3. L'enseignant clique sur « Valider et Enregistrer ».
-4. La fiche corrigée est mise à jour dans DynamoDB :
-   ├─ Le champ `corrected: true` est positionné pour les lignes modifiées.
-   └─ La date de mise à jour (updated_date) est enregistrée.
+4. Le front-end envoie les corrections au back-end ; les enregistrements
+   DynamoDB correspondants (table : presences) sont mis à jour.
 5. Un message de confirmation est affiché à l'enseignant.
 ```
 
 ### Résultat du Flux 3
-- La fiche de présence est générée, validée et stockée dans DynamoDB.
-- Le système a distingué automatiquement les étudiants présents, absents
-  et les visages non identifiés.
+- La fiche de présence est générée, validée et stockée dans DynamoDB
+  (une ligne par étudiant dans la table `presences`).
+- Le système a distingué automatiquement les étudiants présents (`present`)
+  et absents (`absent`) selon un seuil de similarité de 90 %.
 
 ---
 
-## Flux 4 — Consultation de l'Historique (UC-05) — Rôle : Enseignant / Administrateur
+## Flux 4 — Gestion des Étudiants (UC-02) — Rôle : Administrateur
+
+La fonction Lambda `ManageStudents` expose les opérations CRUD suivantes :
+
+```
+GET  /students?className=Terminale-A  → Liste les étudiants d'une classe
+GET  /students/{studentId}            → Détail d'un étudiant
+DELETE /students/{studentId}          → Supprime un étudiant :
+  1. Supprime le faceId de la collection Rekognition (delete_faces).
+  2. Supprime la photo de S3 (delete_object).
+  3. Supprime l'enregistrement de DynamoDB (table : students).
+```
+
+---
+
+## Flux 5 — Consultation de l'Historique (UC-05) — Rôle : Enseignant / Administrateur
 
 ```
 1. L'utilisateur accède à la page « Historique des Présences ».
@@ -224,7 +297,7 @@ Lambda construit la fiche de présence :
 
 ---
 
-## Flux 5 — Export de la Fiche de Présence (UC-06) — Rôle : Enseignant
+## Flux 6 — Export de la Fiche de Présence (UC-06) — Rôle : Enseignant
 
 ```
 1. L'utilisateur sélectionne une fiche de présence dans l'historique.
@@ -232,7 +305,7 @@ Lambda construit la fiche de présence :
    ├─ Export PDF  : génération côté front-end (ex. jsPDF)
    │               → Fichier PDF téléchargeable avec noms, statuts, dates.
    └─ Export CSV  : génération côté front-end (ex. PapaParse)
-                   → Colonnes : ID Étudiant, Nom, Prénom, Date, Statut.
+                   → Colonnes : studentId, Nom, Prénom, Date, Statut.
 3. Le fichier est généré et téléchargé automatiquement dans le navigateur.
 ```
 
@@ -241,51 +314,113 @@ Lambda construit la fiche de présence :
 ## Schéma Récapitulatif du Flux Principal
 
 ```
-┌──────────────┐     (1) Connexion       ┌─────────────────────┐
-│  Enseignant  │ ──────────────────────▶ │   Amazon Cognito    │
-│ / Admin      │ ◀────────────────────── │   (JWT Token)       │
-└──────────────┘     Accès autorisé      └─────────────────────┘
-       │
-       │ (2) Upload photo de classe
+┌──────────────┐  (1) POST /students/index  ┌─────────────────────────┐
+│  Admin       │ ─────────────────────────▶ │  Lambda : IndexFaces    │
+│  (inscription│ ◀───── studentId, faceId── │  (Python 3.12, 30 s)    │
+│   étudiant)  │                            └──────┬──────────┬────────┘
+└──────────────┘                                   │          │
+                                           (2) S3  │  (3) Rekognition
+                                           upload  │  index_faces()
+                                           photo   │
+                                                   ▼          ▼
+                                         ┌──────────┐  ┌──────────────────┐
+                                         │ Amazon   │  │  Amazon          │
+                                         │ S3       │  │  Rekognition     │
+                                         │ photos-  │  │  (collection :   │
+                                         │ etudiants│  │  etudiants-      │
+                                         └──────────┘  │  collection)     │
+                                                        └──────────────────┘
+                                                                │ (4) faceId
+                                                                ▼
+┌──────────────┐                                    ┌──────────────────────┐
+│  Enseignant  │                                    │  Amazon DynamoDB     │
+│  (prise de   │                                    │  table : students    │
+│   présence)  │                                    └──────────────────────┘
+└──────┬───────┘
+       │ (5) POST /presences
+       │ { imageBase64, className, date }
        ▼
-┌──────────────────────────┐
-│       Amazon S3          │
-│  (photos-presences/)     │
-└──────────────┬───────────┘
-               │ (3) Événement S3 déclenche
-               ▼
-┌──────────────────────────┐
-│       AWS Lambda         │
-│   (orchestration Python) │
-└────────┬──────────┬──────┘
-         │          │
-         │ (4a)     │ (4b)
-         ▼          ▼
-┌──────────────┐  ┌──────────────────┐
-│   Amazon     │  │  Amazon DynamoDB  │
-│ Rekognition  │  │  (table students) │
-│ DetectFaces  │  │  Résolution       │
-│ SearchFaces  │  │  FaceId → Étudiant│
-└──────┬───────┘  └────────┬─────────┘
-       │                   │
-       └──────────┬────────┘
-                  │ (5) Génération fiche
-                  ▼
-         ┌──────────────────────┐
-         │  Amazon DynamoDB     │
-         │  (table presences)   │
-         │  Sauvegarde résultat │
-         └──────────┬───────────┘
-                    │
-                    │ (6) Résultats via API Gateway
-                    ▼
-         ┌──────────────────────┐
-         │   Front-End (Web)    │
-         │  Affichage fiche     │
-         │  Correction manuelle │
-         │  Export PDF / CSV    │
-         └──────────────────────┘
+┌────────────────────────────┐
+│  Lambda : SearchFacesByImage│
+│  (Python 3.12, timeout 30s) │
+└──┬─────────────┬────────────┘
+   │             │
+   │ (6) Scan    │ (7) search_faces_by_image()
+   │ DynamoDB    │ Image = { Bytes: image_bytes }
+   │ students    │ MaxFaces = 50
+   │             │ FaceMatchThreshold = 90.0
+   ▼             ▼
+┌──────────┐  ┌───────────────────┐
+│ DynamoDB │  │ Amazon Rekognition│
+│ students │  │ FaceMatches[]     │
+│ (liste   │  │ ExternalImageId   │
+│ classe)  │  │ = studentId       │
+└────┬─────┘  └────────┬──────────┘
+     │                 │
+     └────────┬─────────┘
+              │ (8) Génération fiche (present / absent)
+              ▼
+    ┌──────────────────────────┐
+    │  Amazon S3               │
+    │  photos-presences/       │
+    │  {className}/{date}/     │ ← archivage photo
+    └──────────────────────────┘
+              │ (9) put_item × nb étudiants
+              ▼
+    ┌──────────────────────────┐
+    │  Amazon DynamoDB         │
+    │  table : presences       │
+    │  PK=presenceId, SK=studentId│
+    │  status: present | absent│
+    └──────────────┬───────────┘
+                   │ (10) Réponse JSON via API Gateway
+                   ▼
+        ┌──────────────────────┐
+        │   Front-End (Web)    │
+        │  Affichage fiche     │
+        │  Correction manuelle │
+        │  Export PDF / CSV    │
+        └──────────────────────┘
 ```
+
+---
+
+## Schéma des Tables DynamoDB
+
+### Table `students`
+
+| Attribut | Type | Description |
+|---|---|---|
+| `studentId` | String **(PK)** | Identifiant unique (UUID généré par Lambda) |
+| `firstName` | String | Prénom |
+| `lastName` | String | Nom de famille |
+| `className` | String | Classe (ex : `Terminale-A`) |
+| `photoS3Key` | String | Chemin S3 de la photo (ex : `photos-etudiants/<uuid>.jpg`) |
+| `faceId` | String | FaceId retourné par Amazon Rekognition |
+| `createdAt` | String | Date d'enregistrement (ISO 8601) |
+
+### Table `presences`
+
+| Attribut | Type | Description |
+|---|---|---|
+| `presenceId` | String **(PK)** | Identifiant de la session de présence (UUID) |
+| `studentId` | String **(SK)** | Identifiant de l'étudiant |
+| `className` | String | Classe |
+| `date` | String | Date de la séance (`YYYY-MM-DD`) |
+| `status` | String | `present` ou `absent` |
+| `timestamp` | String | Horodatage complet (ISO 8601) |
+
+---
+
+## Endpoints API Gateway (`presences-faciales-api`, stage `prod`)
+
+| Méthode | Route | Lambda | Description |
+|---|---|---|---|
+| `POST` | `/students/index` | `IndexFaces` | Inscrire et indexer un étudiant |
+| `POST` | `/presences` | `SearchFacesByImage` | Lancer une prise de présence |
+| `GET` | `/students` | `ManageStudents` | Lister les étudiants (filtre `?className=`) |
+| `GET` | `/students/{studentId}` | `ManageStudents` | Détail d'un étudiant |
+| `DELETE` | `/students/{studentId}` | `ManageStudents` | Supprimer un étudiant |
 
 ---
 
@@ -293,11 +428,12 @@ Lambda construit la fiche de présence :
 
 | Règle | Description |
 |---|---|
-| **Seuil de confiance** | Un visage est marqué « PRÉSENT » uniquement si le score de similarité Rekognition est ≥ 90 %. En dessous, il est marqué « NON IDENTIFIÉ ». |
-| **Consentement RGPD** | Un étudiant ne peut être indexé dans la collection Rekognition que si son consentement explicite a été enregistré. |
+| **Seuil de confiance** | Un étudiant est marqué `present` uniquement si le score de similarité Rekognition est ≥ **90 %** (`FaceMatchThreshold = 90.0`). En dessous du seuil, il est marqué `absent`. |
+| **Résolution identité** | L'`ExternalImageId` stocké dans la collection Rekognition est égal au `studentId` DynamoDB. Aucune requête DynamoDB supplémentaire n'est nécessaire pour identifier un étudiant reconnu. |
+| **Consentement RGPD** | Un étudiant ne peut être indexé dans la collection Rekognition que si son consentement explicite a été obtenu. ⚠️ Le schéma DynamoDB actuel (table `students`) ne contient pas de champ `consent_status` — le suivi du consentement doit être géré au niveau du processus d'inscription (vérification humaine) et pourra être ajouté comme attribut optionnel à la table `students`. |
 | **Correction manuelle** | L'enseignant a toujours la possibilité de corriger le résultat automatique avant validation finale. |
 | **Qualité photo** | La photo importée doit avoir une résolution minimale de 640 × 480 px et les visages doivent être bien éclairés et de face pour garantir un taux de reconnaissance ≥ 95 %. |
-| **Droit à l'effacement** | La suppression d'un étudiant entraîne la suppression de ses données dans DynamoDB, le retrait de son FaceId dans la collection Rekognition et la suppression de sa photo dans S3. |
+| **Droit à l'effacement** | La suppression d'un étudiant (`DELETE /students/{studentId}`) entraîne la suppression dans DynamoDB, dans la collection Rekognition (`delete_faces`) et dans S3 (`delete_object`). |
 
 ---
 
@@ -305,11 +441,13 @@ Lambda construit la fiche de présence :
 
 | Situation | Comportement du système |
 |---|---|
-| Photo de mauvaise qualité | Lambda retourne une erreur, le front-end invite l'enseignant à importer une meilleure photo. |
-| Aucun visage détecté | Lambda retourne une liste vide, la fiche affiche tous les étudiants comme « ABSENTS ». |
-| Timeout Lambda (> 5 s) | CloudWatch enregistre l'erreur ; un message d'avertissement est affiché à l'enseignant. |
-| Étudiant non indexé | Le visage apparaît comme « NON IDENTIFIÉ » ; l'enseignant peut l'identifier manuellement. |
-| Erreur réseau / AWS | Un message d'erreur générique est affiché ; l'opération peut être relancée. |
+| Aucun visage détecté dans la photo de classe | Rekognition lève `InvalidParameterException`. Lambda retourne HTTP 400 : `"Aucun visage détecté dans la photo fournie."` |
+| Photo d'étudiant sans visage détectable (IndexFaces) | `FaceRecords` vide. Lambda retourne HTTP 400 : `"Aucun visage détecté dans la photo."` |
+| Classe introuvable dans DynamoDB | Lambda `SearchFacesByImage` retourne HTTP 404 : `"Aucun étudiant trouvé pour la classe : <className>"` |
+| Champ manquant dans le corps de la requête | Lambda retourne HTTP 400 : `"Champ manquant : <nom_du_champ>"` |
+| Erreur interne Lambda | Lambda retourne HTTP 500 avec le message d'erreur. CloudWatch enregistre le détail. |
+| Timeout Lambda (> 30 s) | AWS interrompt l'exécution. CloudWatch enregistre l'erreur. |
+| Identifiants CLI AWS expirés (session Learner Lab) | `ExpiredTokenException` dans les logs. Mettre à jour les identifiants via `aws configure` (voir section 13 du guide Membre A). |
 
 ---
 
@@ -319,5 +457,5 @@ Lambda construit la fiche de présence :
 |---|---|
 | [`CAHIER_DES_CHARGES.md`](CAHIER_DES_CHARGES.md) | Exigences fonctionnelles et non fonctionnelles complètes |
 | [`DIAGRAMME_CAS_UTILISATION.md`](DIAGRAMME_CAS_UTILISATION.md) | Diagrammes UML des cas d'utilisation |
-| [`GUIDE_SETUP_AWS_MEMBRE_A.md`](GUIDE_SETUP_AWS_MEMBRE_A.md) | Configuration détaillée de l'infrastructure AWS |
+| [`GUIDE_SETUP_AWS_MEMBRE_A.md`](GUIDE_SETUP_AWS_MEMBRE_A.md) | **Source de référence** — Configuration détaillée de l'infrastructure AWS et code des fonctions Lambda |
 | [`REPARTITION_TACHES.md`](REPARTITION_TACHES.md) | Planning et répartition des tâches |
