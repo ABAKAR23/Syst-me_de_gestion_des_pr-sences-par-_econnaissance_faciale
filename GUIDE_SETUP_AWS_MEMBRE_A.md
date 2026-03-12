@@ -14,6 +14,8 @@ Ce guide détaille **toutes les étapes à suivre après la création du compte 
 4. [Créer la collection Amazon Rekognition](#4-créer-la-collection-amazon-rekognition)
 5. [Créer les tables Amazon DynamoDB](#5-créer-les-tables-amazon-dynamodb)
 6. [Configurer le rôle IAM pour Lambda](#6-configurer-le-rôle-iam-pour-lambda)
+    - [6.1 Créer le rôle IAM (hors AWS Academy)](#61-créer-le-rôle-iam-hors-aws-academy)
+    - [6.2 Utiliser le rôle `LabRole` (AWS Academy)](#62-utiliser-le-rôle-labrole-aws-academy)
 7. [Créer les fonctions AWS Lambda](#7-créer-les-fonctions-aws-lambda)
 8. [Configurer Amazon Cognito](#8-configurer-amazon-cognito)
 9. [Configurer Amazon API Gateway](#9-configurer-amazon-api-gateway)
@@ -264,7 +266,11 @@ aws dynamodb create-table \
 
 Les fonctions Lambda ont besoin d'un **rôle IAM** avec les permissions d'accéder à S3, Rekognition et DynamoDB.
 
-### 6.1 Créer le rôle IAM
+> ⚠️ **Important — Environnement AWS Academy / Vocareum :** Les comptes Learner Lab **ne permettent pas** de créer de nouveaux rôles IAM (l'action `iam:CreateRole` est bloquée). **Ne suivez pas la procédure de création de rôle ci-dessous.** Passez directement à la [section 6.2](#62-utiliser-le-rôle-labrole-aws-academy) pour utiliser le rôle `LabRole` déjà disponible dans votre environnement.
+
+### 6.1 Créer le rôle IAM (hors AWS Academy)
+
+Si vous disposez d'un compte AWS standard (avec les permissions IAM complètes) :
 
 1. Dans la console AWS, recherchez **IAM** et ouvrez-le.
 2. Dans le menu gauche, cliquez sur **Roles** → **Create role**.
@@ -272,12 +278,8 @@ Les fonctions Lambda ont besoin d'un **rôle IAM** avec les permissions d'accéd
 4. Recherchez et cochez la politique **AWSLambdaBasicExecutionRole** (pour les logs CloudWatch).
 5. Cliquez sur **Next**, donnez un nom au rôle : `lambda-presences-faciales-role`.
 6. Cliquez sur **Create role**.
-
-### 6.2 Ajouter une politique IAM personnalisée
-
-1. Ouvrez le rôle `lambda-presences-faciales-role` créé.
-2. Dans l'onglet **Permissions**, cliquez sur **Add permissions** → **Create inline policy**.
-3. Passez en mode **JSON** et collez la politique suivante :
+7. Ouvrez le rôle créé, puis dans l'onglet **Permissions**, cliquez sur **Add permissions** → **Create inline policy**.
+8. Passez en mode **JSON** et collez la politique suivante :
 
 ```json
 {
@@ -329,10 +331,38 @@ Les fonctions Lambda ont besoin d'un **rôle IAM** avec les permissions d'accéd
 }
 ```
 
-4. Donnez un nom à la politique : `lambda-presences-faciales-policy`.
-5. Cliquez sur **Create policy**.
+9. Donnez un nom à la politique : `lambda-presences-faciales-policy`.
+10. Cliquez sur **Create policy**.
 
 > ⚠️ **Remplacez** `presences-faciales-photos-2026` par le nom exact de votre bucket S3.
+
+---
+
+### 6.2 Utiliser le rôle `LabRole` (AWS Academy / Vocareum)
+
+Dans un **Learner Lab AWS Academy**, un rôle IAM nommé **`LabRole`** est pré-créé automatiquement par Vocareum. Il dispose déjà des permissions nécessaires pour utiliser S3, Rekognition, DynamoDB et CloudWatch Logs. **Vous n'avez rien à créer.**
+
+#### Pourquoi ne peut-on pas créer un rôle ?
+
+Les Learner Labs imposent des restrictions de sécurité sur la gestion des identités. L'action `iam:CreateRole` est volontairement désactivée pour tous les utilisateurs du lab. C'est une contrainte normale de l'environnement.
+
+#### Comment récupérer l'ARN du `LabRole`
+
+**Option A — Via la console AWS IAM :**
+
+1. Dans la console AWS, ouvrez **IAM**.
+2. Dans le menu gauche, cliquez sur **Roles**.
+3. Recherchez `LabRole` dans la barre de recherche.
+4. Cliquez sur le rôle `LabRole` pour afficher ses détails.
+5. Copiez l'**ARN** affiché (format : `arn:aws:iam::<account-id>:role/LabRole`).
+
+**Option B — Via le CLI AWS :**
+
+```bash
+aws iam get-role --role-name LabRole --query 'Role.Arn' --output text
+```
+
+> 💡 **Lors de la création de chaque fonction Lambda** (section 7), sélectionnez ce rôle `LabRole` comme **Execution role**. Aucune autre configuration IAM n'est nécessaire.
 
 ---
 
@@ -350,7 +380,7 @@ Cette fonction indexe la photo d'un étudiant dans la collection Rekognition et 
 4. Renseignez :
    - **Function name** : `IndexFaces`
    - **Runtime** : `Python 3.12`
-   - **Execution role** : *Use an existing role* → sélectionnez `lambda-presences-faciales-role`
+   - **Execution role** : *Use an existing role* → sélectionnez `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard)
 5. Cliquez sur **Create function**.
 6. Dans l'éditeur de code, remplacez le contenu de `lambda_function.py` par le code suivant, puis cliquez sur **Deploy** :
 
@@ -467,7 +497,7 @@ Cette fonction analyse une photo de classe, identifie les étudiants présents e
 
 1. Répétez les étapes 1–5 de la section 7.1 avec :
    - **Function name** : `SearchFacesByImage`
-   - Même rôle IAM : `lambda-presences-faciales-role`
+   - Même rôle IAM : `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard)
 2. Collez le code suivant et cliquez sur **Deploy** :
 
 ```python
@@ -672,7 +702,7 @@ def lambda_handler(event, context):
 
 1. Répétez les étapes avec :
    - **Function name** : `ManageStudents`
-   - Même rôle IAM : `lambda-presences-faciales-role`
+   - Même rôle IAM : `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard)
 2. Collez le code suivant et cliquez sur **Deploy** :
 
 ```python
@@ -908,7 +938,7 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] Collection Rekognition `etudiants-collection` créée
 - [ ] Table DynamoDB `students` créée avec la bonne clé de partition (`studentId`)
 - [ ] Table DynamoDB `presences` créée avec la bonne clé de partition (`presenceId`) — sans clé de tri
-- [ ] Rôle IAM `lambda-presences-faciales-role` créé avec la politique personnalisée
+- [ ] Rôle IAM `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard) sélectionné pour les fonctions Lambda
 - [ ] Fonction Lambda `IndexFaces` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `SearchFacesByImage` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `ManageStudents` déployée (Python 3.12, timeout 30s)
@@ -942,8 +972,8 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 | Collection Rekognition | `etudiants-collection` |
 | Table DynamoDB (étudiants) | `students` |
 | Table DynamoDB (présences) | `presences` |
-| Rôle IAM | `lambda-presences-faciales-role` |
-| Politique IAM | `lambda-presences-faciales-policy` |
+| Rôle IAM | `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte standard) |
+| Politique IAM | `lambda-presences-faciales-policy` (compte standard uniquement) |
 | Lambda 1 | `IndexFaces` |
 | Lambda 2 | `SearchFacesByImage` |
 | Lambda 3 | `ManageStudents` |
@@ -1065,7 +1095,7 @@ Si toutes ces commandes retournent les ressources attendues, vous pouvez reprend
 
 #### Étape 5 — Mettre à jour les variables d'environnement Lambda (si nécessaire)
 
-En règle générale, les fonctions Lambda n'utilisent **pas** les identifiants temporaires de votre session — elles utilisent le **rôle IAM** (`lambda-presences-faciales-role`) qui leur est attaché, et ce rôle persiste entre les sessions. Aucune mise à jour n'est normalement requise pour les Lambdas.
+En règle générale, les fonctions Lambda n'utilisent **pas** les identifiants temporaires de votre session — elles utilisent le **rôle IAM** (`LabRole` en AWS Academy, ou `lambda-presences-faciales-role` sur un compte standard) qui leur est attaché, et ce rôle persiste entre les sessions. Aucune mise à jour n'est normalement requise pour les Lambdas.
 
 > ⚠️ **Exception :** si vous avez codé en dur des identifiants temporaires dans les variables d'environnement Lambda (ce qui est à éviter), vous devrez les mettre à jour manuellement dans la console Lambda → onglet **Configuration** → **Environment variables**.
 
@@ -1196,7 +1226,7 @@ Les noms et identifiants de vos ressources AWS (URL d'API, IDs Cognito, nom du b
 | Collection Rekognition | etudiants-collection                                         |
 | Table DynamoDB 1     | students                                                       |
 | Table DynamoDB 2     | presences                                                      |
-| Rôle IAM             | lambda-presences-faciales-role                                 |
+| Rôle IAM             | LabRole (AWS Academy) ou lambda-presences-faciales-role (compte standard) |
 | User Pool ID Cognito | us-east-1_XXXXXXXXX  ← à compléter                            |
 | Client ID Cognito    | XXXXXXXXXXXXXXXXXXXXXXXXXX  ← à compléter                     |
 | URL API Gateway      | https://XXXXXXXXXX.execute-api.us-east-1.amazonaws.com/prod   |
