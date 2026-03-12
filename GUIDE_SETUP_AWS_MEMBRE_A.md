@@ -207,19 +207,32 @@ Deux tables DynamoDB sont nécessaires : `students` et `presences`.
 2. Renseignez :
    - **Table name** : `presences`
    - **Partition key** : `presenceId` (type : **String**)
-   - **Sort key** : `studentId` (type : **String**)
+   *(Pas de sort key — un seul enregistrement par session de présence)*
 3. Cliquez sur **Create table**.
 
 **Structure des attributs de la table `presences` :**
 
+Un seul item DynamoDB est créé **par session de présence**. La liste des présences
+est stockée dans l'attribut `attendanceList` (type List).
+
 | Attribut | Type | Description |
 |---|---|---|
-| `presenceId` | String (PK) | Identifiant de la session (UUID) |
-| `studentId` | String (SK) | Identifiant de l'étudiant |
+| `presenceId` | String (PK) | Identifiant unique de la session (ex : `PRES_TerminaleA_2026-03-12`) |
+| `date` | String | Date de la séance (`YYYY-MM-DD`) |
 | `className` | String | Nom de la classe |
-| `date` | String | Date de la séance (format `YYYY-MM-DD`) |
-| `status` | String | `present` ou `absent` |
-| `timestamp` | String | Horodatage complet (ISO 8601) |
+| `teacherId` | String | Identifiant de l'enseignant |
+| `photoS3Key` | String | Chemin S3 de la photo de classe archivée |
+| `createdDate` | String | Horodatage de création (ISO 8601) |
+| `attendanceList` | List | Liste des présences (un objet par étudiant) |
+
+**Structure d'un élément de `attendanceList` :**
+
+| Champ | Type | Valeurs possibles | Description |
+|---|---|---|---|
+| `studentId` | String | UUID | Identifiant de l'étudiant |
+| `status` | String | `PRÉSENT` · `ABSENT` · `NON IDENTIFIÉ` | Statut de présence |
+| `confidence` | Number | 0 – 100 | Score de similarité Rekognition (0 si ABSENT ou NON IDENTIFIÉ) |
+| `corrected` | Boolean | `true` · `false` | `true` si corrigé manuellement par l'enseignant |
 
 ### 5.3 Créer les tables via CLI (alternative)
 
@@ -239,10 +252,8 @@ aws dynamodb create-table \
   --table-name presences \
   --attribute-definitions \
     AttributeName=presenceId,AttributeType=S \
-    AttributeName=studentId,AttributeType=S \
   --key-schema \
     AttributeName=presenceId,KeyType=HASH \
-    AttributeName=studentId,KeyType=RANGE \
   --billing-mode PAY_PER_REQUEST \
   --region us-east-1
 ```
@@ -476,7 +487,7 @@ COLLECTION_ID = 'etudiants-collection'
 TABLE_STUDENTS = dynamodb.Table('students')
 TABLE_PRESENCES = dynamodb.Table('presences')
 
-SIMILARITY_THRESHOLD = 90.0  # Seuil de similarité minimum (%)
+SIMILARITY_THRESHOLD = 90.0  # Seuil de similarité pour le statut PRÉSENT (%)
 
 
 def lambda_handler(event, context):
@@ -487,13 +498,20 @@ def lambda_handler(event, context):
     {
         "imageBase64": "<photo de classe encodée en base64>",
         "className": "Terminale-A",
+        "teacherId": "PROF001",
         "date": "2026-03-11"
     }
+
+    Statuts possibles dans attendanceList :
+      - "PRÉSENT"       : étudiant reconnu avec similarity >= SIMILARITY_THRESHOLD
+      - "NON IDENTIFIÉ" : visage détecté dans la photo mais non reconnu
+      - "ABSENT"        : étudiant inscrit dans la classe, aucun visage correspondant
     """
     try:
         body = json.loads(event.get('body', '{}'))
         image_base64 = body['imageBase64']
         class_name = body['className']
+        teacher_id = body.get('teacherId', 'UNKNOWN')
         date = body.get('date', datetime.now(timezone.utc).strftime('%Y-%m-%d'))
 
         # Décoder la photo de classe
@@ -512,9 +530,68 @@ def lambda_handler(event, context):
                 'body': json.dumps({'error': f'Aucun étudiant trouvé pour la classe : {class_name}'})
             }
 
-        # Uploader la photo de classe dans S3 (pour archivage)
-        presence_id = str(uuid.uuid4())
-        s3_key = f"photos-presences/{class_name}/{date}/{presence_id}.jpg"
+        # --- ÉTAPE A : Détecter tous les visages dans l'image ---
+        detect_response = rekognition.detect_faces(
+            Image={'Bytes': image_bytes}
+        )
+        total_detected = len(detect_response.get('FaceDetails', []))
+
+        # --- ÉTAPE B : Rechercher les correspondances dans la collection ---
+        search_response = rekognition.search_faces_by_image(
+            CollectionId=COLLECTION_ID,
+            Image={'Bytes': image_bytes},
+            MaxFaces=50,
+            FaceMatchThreshold=SIMILARITY_THRESHOLD
+        )
+
+        # Construire le dictionnaire studentId → confidence pour les reconnus
+        # (on garde uniquement les matches dont l'ExternalImageId correspond
+        #  à un étudiant de la classe cible)
+        recognized = {}   # { studentId: confidence }
+        for match in search_response.get('FaceMatches', []):
+            student_id = match['Face']['ExternalImageId']
+            if student_id in all_students:          # ignorer les visages hors-classe
+                similarity = round(match['Similarity'], 1)
+                recognized[student_id] = similarity
+
+        # --- ÉTAPE C : Construire l'attendanceList ---
+        attendance_list = []
+
+        # Étudiants inscrits dans la classe
+        for student_id, student in all_students.items():
+            if student_id in recognized:
+                status = 'PRÉSENT'
+                confidence = recognized[student_id]
+            else:
+                status = 'ABSENT'
+                confidence = 0
+            attendance_list.append({
+                'studentId': student_id,
+                'status': status,
+                'confidence': confidence,
+                'corrected': False
+            })
+
+        # Visages détectés dans la photo mais non reconnus dans la collection
+        # (total détectés − nombre de matchs retenus dans la classe)
+        unidentified_count = max(0, total_detected - len(recognized))
+        for i in range(unidentified_count):
+            # Identifiant unique par session pour éviter les conflits
+            unknown_id = f'UNKNOWN_{presence_id}_{i + 1}'
+            attendance_list.append({
+                'studentId': unknown_id,
+                'status': 'NON IDENTIFIÉ',
+                'confidence': 0,
+                'corrected': False
+            })
+
+        # Compter les statuts
+        present_count = sum(1 for a in attendance_list if a['status'] == 'PRÉSENT')
+        absent_count = sum(1 for a in attendance_list if a['status'] == 'ABSENT')
+
+        # --- Archiver la photo dans S3 ---
+        presence_id = f"PRES_{class_name}_{date}"
+        s3_key = f"photos-presences/{class_name}/{date}/{str(uuid.uuid4())}.jpg"
         s3.put_object(
             Bucket=BUCKET_NAME,
             Key=s3_key,
@@ -522,40 +599,37 @@ def lambda_handler(event, context):
             ContentType='image/jpeg'
         )
 
-        # Détecter et reconnaître les visages dans la photo de classe
-        rekognition_response = rekognition.search_faces_by_image(
-            CollectionId=COLLECTION_ID,
-            Image={'Bytes': image_bytes},
-            MaxFaces=50,
-            FaceMatchThreshold=SIMILARITY_THRESHOLD
-        )
+        # --- Enregistrer la fiche dans DynamoDB (un seul item par session) ---
+        TABLE_PRESENCES.put_item(Item={
+            'presenceId': presence_id,
+            'date': date,
+            'className': class_name,
+            'teacherId': teacher_id,
+            'photoS3Key': s3_key,
+            'attendanceList': attendance_list,
+            'createdDate': datetime.now(timezone.utc).isoformat()
+        })
 
-        # Récupérer les studentId des étudiants reconnus
-        recognized_student_ids = set()
-        for match in rekognition_response.get('FaceMatches', []):
-            external_image_id = match['Face']['ExternalImageId']
-            recognized_student_ids.add(external_image_id)
-
-        # Générer la fiche de présence
-        timestamp = datetime.now(timezone.utc).isoformat()
-        presences = []
-
-        for student_id, student in all_students.items():
-            status = 'present' if student_id in recognized_student_ids else 'absent'
-            TABLE_PRESENCES.put_item(Item={
-                'presenceId': presence_id,
-                'studentId': student_id,
-                'className': class_name,
-                'date': date,
-                'status': status,
-                'timestamp': timestamp
-            })
-            presences.append({
-                'studentId': student_id,
-                'firstName': student['firstName'],
-                'lastName': student['lastName'],
-                'status': status
-            })
+        # Construire la réponse enrichie pour le front-end
+        presences_response = []
+        for entry in attendance_list:
+            if entry['status'] == 'NON IDENTIFIÉ':
+                presences_response.append({
+                    'studentId': entry['studentId'],
+                    'firstName': '—',
+                    'lastName': 'NON IDENTIFIÉ',
+                    'status': entry['status'],
+                    'confidence': entry['confidence']
+                })
+            else:
+                student = all_students.get(entry['studentId'], {})
+                presences_response.append({
+                    'studentId': entry['studentId'],
+                    'firstName': student.get('firstName', '?'),
+                    'lastName': student.get('lastName', '?'),
+                    'status': entry['status'],
+                    'confidence': entry['confidence']
+                })
 
         return {
             'statusCode': 200,
@@ -565,9 +639,10 @@ def lambda_handler(event, context):
                 'className': class_name,
                 'date': date,
                 'totalStudents': len(all_students),
-                'presentCount': len(recognized_student_ids),
-                'absentCount': len(all_students) - len(recognized_student_ids),
-                'presences': presences
+                'presentCount': present_count,
+                'absentCount': absent_count,
+                'unidentifiedCount': unidentified_count,
+                'presences': presences_response
             })
         }
 
@@ -832,7 +907,7 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] Bucket S3 `presences-faciales-photos-2026` créé avec les dossiers `photos-etudiants/` et `photos-presences/`
 - [ ] Collection Rekognition `etudiants-collection` créée
 - [ ] Table DynamoDB `students` créée avec la bonne clé de partition (`studentId`)
-- [ ] Table DynamoDB `presences` créée avec la bonne clé de partition (`presenceId`) et clé de tri (`studentId`)
+- [ ] Table DynamoDB `presences` créée avec la bonne clé de partition (`presenceId`) — sans clé de tri
 - [ ] Rôle IAM `lambda-presences-faciales-role` créé avec la politique personnalisée
 - [ ] Fonction Lambda `IndexFaces` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `SearchFacesByImage` déployée (Python 3.12, timeout 30s)
@@ -847,7 +922,7 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] **Test DynamoDB** : vérifier que l'étudiant apparaît bien dans la table `students`
 - [ ] **Test S3** : vérifier que la photo est bien uploadée dans `photos-etudiants/`
 - [ ] **Test Rekognition** : vérifier avec `aws rekognition list-faces --collection-id etudiants-collection` que le visage est indexé
-- [ ] **Test SearchFacesByImage** : tester la prise de présence avec une photo de test (l'étudiant doit apparaître comme `present`)
+- [ ] **Test SearchFacesByImage** : tester la prise de présence avec une photo de test (l'étudiant reconnu doit apparaître avec le statut `PRÉSENT` dans `attendanceList`)
 - [ ] **Test API Gateway** : envoyer une requête GET vers `<Invoke URL>/students` et vérifier la réponse
 
 ### Informations à partager avec l'équipe

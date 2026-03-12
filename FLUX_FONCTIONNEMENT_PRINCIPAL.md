@@ -177,71 +177,88 @@ C'est le **flux principal** du système. Il se déroule en quatre sous-étapes.
 ```
 La fonction Lambda `SearchFacesByImage` orchestre les opérations suivantes :
 
-ÉTAPE A — Récupération des étudiants de la classe
-──────────────────────────────────────────────────
-   Lambda interroge DynamoDB (table : students) pour obtenir
-   la liste de tous les étudiants inscrits dans la classe :
-   Scan avec FilterExpression : className = "Terminale-A"
-   → Retourne : { studentId → { firstName, lastName, className, faceId, ... } }
+ÉTAPE A — Détection de tous les visages dans la photo
+──────────────────────────────────────────────────────
+┌─────────────────────────────────────────────────────────────────┐
+│  rekognition.detect_faces(                                      │
+│      Image = { 'Bytes': image_bytes }                           │
+│  )                                                              │
+│  → Retourne : FaceDetails[] (coordonnées, qualité, attributs)   │
+└─────────────────────────────────────────────────────────────────┘
+   Lambda récupère le nombre total de visages détectés dans
+   l'image — ce chiffre sert à identifier les visages
+   « NON IDENTIFIÉS » (détectés mais non reconnus).
 
-ÉTAPE B — Archivage de la photo dans S3
-────────────────────────────────────────
-   Lambda upload la photo dans S3 pour archivage :
-   Clé S3 : photos-presences/{className}/{date}/{presenceId}.jpg
-   Bucket : presences-faciales-photos-2026
-
-ÉTAPE C — Reconnaissance des visages dans la photo
-───────────────────────────────────────────────────
+ÉTAPE B — Comparaison avec la collection
+──────────────────────────────────────────
 ┌─────────────────────────────────────────────────────────────────┐
 │  rekognition.search_faces_by_image(                             │
 │      CollectionId        = 'etudiants-collection',              │
 │      Image               = { 'Bytes': image_bytes },            │
 │      MaxFaces            = 50,                                  │
-│      FaceMatchThreshold  = 90.0   ← seuil de similarité (%)    │
+│      FaceMatchThreshold  = 90.0   ← seuil PRÉSENT (%)          │
 │  )                                                              │
 │  → Retourne : FaceMatches[{                                     │
 │        Face: { ExternalImageId (= studentId), Similarity }      │
 │    }]                                                           │
 └─────────────────────────────────────────────────────────────────┘
-   Rekognition compare tous les visages détectés dans la photo
-   avec la collection et retourne la liste des correspondances.
-   L'ExternalImageId de chaque correspondance est directement
-   le studentId — aucune requête DynamoDB supplémentaire n'est
-   nécessaire pour résoudre l'identité.
+   Pour chaque correspondance retournée (Similarity ≥ 90 %),
+   l'ExternalImageId est directement le studentId — aucune
+   requête DynamoDB supplémentaire n'est nécessaire.
+
+ÉTAPE C — Résolution des identités et attribution des statuts
+──────────────────────────────────────────────────────────────
+   Trois cas possibles pour chaque étudiant / visage :
+   ┌──────────────────────────────────────────────────────────┐
+   │ Etudiant reconnu (Similarity ≥ 90 %)  → PRÉSENT         │
+   │ Visage détecté, non reconnu (< 90 %)  → NON IDENTIFIÉ   │
+   │ Etudiant inscrit, aucun visage détecté → ABSENT          │
+   └──────────────────────────────────────────────────────────┘
 ```
 
 ### 3.3 — Génération de la Fiche de Présence
 
 ```
-Lambda construit la fiche de présence en comparant :
-  - l'ensemble des étudiants de la classe (récupérés à l'étape A)
-  - la liste des studentId reconnus par Rekognition (étape C)
+Lambda construit la fiche de présence en croisant :
+  - la liste des étudiants inscrits dans la classe (scan DynamoDB table students)
+  - les correspondances retournées par Rekognition (FaceMatches)
+  - le nombre de visages détectés mais non reconnus (detect_faces vs FaceMatches)
 
-Pour chaque étudiant de la classe :
-  ├─ studentId dans les FaceMatches → statut : "present"
-  └─ studentId absent des FaceMatches → statut : "absent"
+Attribution des statuts :
+  1. studentId dans FaceMatches (Similarity ≥ 90 %) → statut : PRÉSENT
+  2. Visage détecté dans l'image mais non reconnu   → statut : NON IDENTIFIÉ
+  3. Étudiant inscrit, aucun visage correspondant   → statut : ABSENT
 
-Un enregistrement DynamoDB est créé par étudiant dans la table presences :
+Un seul enregistrement DynamoDB est créé par session dans la table presences :
 {
-  "presenceId" : "<uuid>",          ← clé de partition (PK)
-  "studentId"  : "<uuid>",          ← clé de tri (SK)
-  "className"  : "Terminale-A",
-  "date"       : "2026-03-12",
-  "status"     : "present" | "absent",
-  "timestamp"  : "2026-03-12T09:05:30+00:00"
+  "presenceId"    : "PRES_TerminaleA_2026-03-12",   ← clé de partition (PK)
+  "date"          : "2026-03-12",
+  "className"     : "Terminale-A",
+  "teacherId"     : "PROF001",
+  "photoS3Key"    : "photos-presences/Terminale-A/2026-03-12/<uuid>.jpg",
+  "attendanceList": [
+    { "studentId": "uuid1", "status": "PRÉSENT",        "confidence": 98.5, "corrected": false },
+    { "studentId": "uuid2", "status": "PRÉSENT",        "confidence": 95.2, "corrected": false },
+    { "studentId": "uuid3", "status": "ABSENT",         "confidence": 0,    "corrected": false },
+    { "studentId": "uuid4", "status": "NON IDENTIFIÉ",  "confidence": 0,    "corrected": false }
+  ],
+  "createdDate"   : "2026-03-12T09:05:30Z"
 }
 
 La Lambda retourne la fiche consolidée au front-end via API Gateway :
 {
-  "presenceId"   : "<uuid>",
-  "className"    : "Terminale-A",
-  "date"         : "2026-03-12",
-  "totalStudents": 28,
-  "presentCount" : 25,
-  "absentCount"  : 3,
-  "presences"    : [
-    { "studentId": "...", "firstName": "Pierre", "lastName": "Dupont",  "status": "present" },
-    { "studentId": "...", "firstName": "Marie",  "lastName": "Martin",  "status": "absent"  },
+  "presenceId"       : "PRES_TerminaleA_2026-03-12",
+  "className"        : "Terminale-A",
+  "date"             : "2026-03-12",
+  "totalStudents"    : 28,
+  "presentCount"     : 25,
+  "absentCount"      : 2,
+  "unidentifiedCount": 1,
+  "presences"        : [
+    { "studentId": "uuid1", "firstName": "Pierre", "lastName": "Dupont",  "status": "PRÉSENT",       "confidence": 98.5 },
+    { "studentId": "uuid2", "firstName": "Marie",  "lastName": "Martin",  "status": "PRÉSENT",       "confidence": 95.2 },
+    { "studentId": "uuid3", "firstName": "Jean",   "lastName": "Bernard", "status": "ABSENT",         "confidence": 0    },
+    { "studentId": "uuid4", "firstName": "?",      "lastName": "?",       "status": "NON IDENTIFIÉ",  "confidence": 0    },
     ...
   ]
 }
@@ -251,19 +268,28 @@ La Lambda retourne la fiche consolidée au front-end via API Gateway :
 
 ```
 1. L'enseignant visualise la fiche de présence générée automatiquement.
-2. Si des erreurs de reconnaissance sont détectées, il peut corriger
-   le statut d'un étudiant (present ↔ absent).
+2. Si des erreurs de reconnaissance sont détectées, il peut :
+   ├─ Modifier le statut d'un étudiant (PRÉSENT ↔ ABSENT).
+   ├─ Identifier manuellement un visage « NON IDENTIFIÉ »
+   │  (associer le visage à un étudiant de la classe).
+   └─ Corriger un faux positif (étudiant marqué PRÉSENT à tort).
 3. L'enseignant clique sur « Valider et Enregistrer ».
-4. Le front-end envoie les corrections au back-end ; les enregistrements
-   DynamoDB correspondants (table : presences) sont mis à jour.
+4. Le front-end envoie les corrections au back-end ; l'enregistrement
+   DynamoDB correspondant (table : presences) est mis à jour :
+   ├─ Le champ corrected = true est positionné pour chaque ligne modifiée
+   │  dans attendanceList.
+   └─ Le statut et la confidence corrigés sont enregistrés.
 5. Un message de confirmation est affiché à l'enseignant.
 ```
 
 ### Résultat du Flux 3
 - La fiche de présence est générée, validée et stockée dans DynamoDB
-  (une ligne par étudiant dans la table `presences`).
-- Le système a distingué automatiquement les étudiants présents (`present`)
-  et absents (`absent`) selon un seuil de similarité de 90 %.
+  (un seul enregistrement par session dans la table `presences`, avec
+  `attendanceList` embarquant les statuts de tous les étudiants).
+- Le système a distingué automatiquement :
+  - les étudiants **PRÉSENTS** (similarity ≥ 90 %),
+  - les visages **NON IDENTIFIÉS** (détectés mais non reconnus),
+  - les étudiants **ABSENTS** (inscrits en classe mais non détectés).
 
 ---
 
@@ -358,21 +384,26 @@ DELETE /students/{studentId}          → Supprime un étudiant :
 └────┬─────┘  └────────┬──────────┘
      │                 │
      └────────┬─────────┘
-              │ (8) Génération fiche (present / absent)
+              │ (8) Génération fiche (PRÉSENT / NON IDENTIFIÉ / ABSENT)
               ▼
     ┌──────────────────────────┐
     │  Amazon S3               │
     │  photos-presences/       │
     │  {className}/{date}/     │ ← archivage photo
     └──────────────────────────┘
-              │ (9) put_item × nb étudiants
+              │ (9) put_item — 1 enregistrement par session
               ▼
-    ┌──────────────────────────┐
-    │  Amazon DynamoDB         │
-    │  table : presences       │
-    │  PK=presenceId, SK=studentId│
-    │  status: present | absent│
-    └──────────────┬───────────┘
+    ┌────────────────────────────────────┐
+    │  Amazon DynamoDB                   │
+    │  table : presences                 │
+    │  PK=presenceId                     │
+    │  attendanceList: [                 │
+    │    { studentId, status,            │
+    │      confidence, corrected }       │
+    │  ]                                 │
+    │  status: PRÉSENT | ABSENT |        │
+    │          NON IDENTIFIÉ             │
+    └──────────────┬─────────────────────┘
                    │ (10) Réponse JSON via API Gateway
                    ▼
         ┌──────────────────────┐
@@ -401,14 +432,27 @@ DELETE /students/{studentId}          → Supprime un étudiant :
 
 ### Table `presences`
 
+Un seul enregistrement est créé **par session de présence** (PK = `presenceId`).
+La liste de présence est stockée dans l'attribut `attendanceList` (List DynamoDB).
+
 | Attribut | Type | Description |
 |---|---|---|
-| `presenceId` | String **(PK)** | Identifiant de la session de présence (UUID) |
-| `studentId` | String **(SK)** | Identifiant de l'étudiant |
-| `className` | String | Classe |
+| `presenceId` | String **(PK)** | Identifiant unique de la session (ex : `PRES_TerminaleA_2026-03-12`) |
 | `date` | String | Date de la séance (`YYYY-MM-DD`) |
-| `status` | String | `present` ou `absent` |
-| `timestamp` | String | Horodatage complet (ISO 8601) |
+| `className` | String | Classe (ex : `Terminale-A`) |
+| `teacherId` | String | Identifiant de l'enseignant (ex : `PROF001`) |
+| `photoS3Key` | String | Chemin S3 de la photo de classe archivée |
+| `createdDate` | String | Horodatage de création (ISO 8601) |
+| `attendanceList` | List | Liste des présences par étudiant (voir ci-dessous) |
+
+**Structure d'un élément de `attendanceList` :**
+
+| Champ | Type | Valeurs possibles | Description |
+|---|---|---|---|
+| `studentId` | String | UUID | Identifiant de l'étudiant |
+| `status` | String | `PRÉSENT` · `ABSENT` · `NON IDENTIFIÉ` | Statut de présence |
+| `confidence` | Number | 0 – 100 | Score de similarité Rekognition (0 si ABSENT ou NON IDENTIFIÉ) |
+| `corrected` | Boolean | `true` · `false` | `true` si le statut a été corrigé manuellement |
 
 ---
 
@@ -428,7 +472,7 @@ DELETE /students/{studentId}          → Supprime un étudiant :
 
 | Règle | Description |
 |---|---|
-| **Seuil de confiance** | Un étudiant est marqué `present` uniquement si le score de similarité Rekognition est ≥ **90 %** (`FaceMatchThreshold = 90.0`). En dessous du seuil, il est marqué `absent`. |
+| **Seuil de confiance** | Un étudiant est marqué **PRÉSENT** si le score de similarité Rekognition est ≥ **90 %**. Un visage détecté dans l'image mais dont la similarité est inférieure au seuil est marqué **NON IDENTIFIÉ**. Un étudiant inscrit en classe sans aucun visage correspondant est marqué **ABSENT**. |
 | **Résolution identité** | L'`ExternalImageId` stocké dans la collection Rekognition est égal au `studentId` DynamoDB. Aucune requête DynamoDB supplémentaire n'est nécessaire pour identifier un étudiant reconnu. |
 | **Consentement RGPD** | Un étudiant ne peut être indexé dans la collection Rekognition que si son consentement explicite a été obtenu. ⚠️ Le schéma DynamoDB actuel (table `students`) ne contient pas de champ `consent_status` — le suivi du consentement doit être géré au niveau du processus d'inscription (vérification humaine) et pourra être ajouté comme attribut optionnel à la table `students`. |
 | **Correction manuelle** | L'enseignant a toujours la possibilité de corriger le résultat automatique avant validation finale. |
@@ -441,7 +485,7 @@ DELETE /students/{studentId}          → Supprime un étudiant :
 
 | Situation | Comportement du système |
 |---|---|
-| Aucun visage détecté dans la photo de classe | Rekognition lève `InvalidParameterException`. Lambda retourne HTTP 400 : `"Aucun visage détecté dans la photo fournie."` |
+| Aucun visage détecté dans la photo de classe | Rekognition lève `InvalidParameterException`. Lambda retourne HTTP 400 : `"Aucun visage détecté dans la photo fournie."` Tous les étudiants sont marqués ABSENT. |
 | Photo d'étudiant sans visage détectable (IndexFaces) | `FaceRecords` vide. Lambda retourne HTTP 400 : `"Aucun visage détecté dans la photo."` |
 | Classe introuvable dans DynamoDB | Lambda `SearchFacesByImage` retourne HTTP 404 : `"Aucun étudiant trouvé pour la classe : <className>"` |
 | Champ manquant dans le corps de la requête | Lambda retourne HTTP 400 : `"Champ manquant : <nom_du_champ>"` |
