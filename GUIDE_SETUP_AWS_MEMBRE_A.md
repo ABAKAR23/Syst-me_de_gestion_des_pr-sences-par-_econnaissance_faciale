@@ -21,6 +21,7 @@ Ce guide détaille **toutes les étapes à suivre après la création du compte 
 11. [Conventions de nommage des ressources](#11-conventions-de-nommage-des-ressources)
 12. [Références utiles](#12-références-utiles)
 13. [Gérer l'expiration des sessions Learner Lab](#13-gérer-lexpiration-des-sessions-learner-lab)
+    - [13.6 Comment sauvegarder régulièrement votre travail](#136-comment-sauvegarder-régulièrement-votre-travail)
 
 ---
 
@@ -1003,7 +1004,7 @@ Adoptez ces habitudes pour travailler efficacement malgré l'expiration des sess
    - Le rôle IAM attaché à Lambda (côté backend).
    - La configuration AWS CLI mise à jour (côté local).
 
-2. **Sauvegardez votre code sur GitHub à chaque fin de séance** (au moins un `git push` par session de travail). Les ressources AWS persistent, mais votre code local ne sera préservé que si vous le versionnez.
+2. **Sauvegardez votre code sur GitHub à chaque fin de séance** (au moins un `git push` par session de travail). Les ressources AWS persistent, mais votre code local ne sera préservé que si vous le versionnez. Voir la [section 13.6](#136-comment-sauvegarder-régulièrement-votre-travail) pour les étapes précises par type de travail.
 
 3. **Notez les noms de vos ressources** une seule fois (dans le fichier `REPARTITION_TACHES.md` ou dans un fichier `.env.example`) pour ne pas devoir les rechercher à chaque reprise :
    - Nom du bucket S3
@@ -1044,3 +1045,100 @@ export AWS_DEFAULT_REGION="us-east-1"
 Ces variables d'environnement seront utilisées automatiquement par AWS CLI et boto3 pour la durée de la session terminal.
 
 > ⚠️ Ces variables sont temporaires : elles disparaissent à la fermeture du terminal. Si vous ouvrez un nouveau terminal, répétez cette étape.
+
+---
+
+### 13.6 Comment sauvegarder régulièrement votre travail
+
+Il y a trois types de travail à sauvegarder pendant une session, chacun avec sa propre méthode.
+
+---
+
+#### A. Sauvegarder le code local (front-end et scripts Lambda) — via Git
+
+Effectuez cette sauvegarde **au moins une fois en cours de séance** (après chaque fonctionnalité terminée) et **obligatoirement avant de fermer votre session** :
+
+```bash
+# 1. Vérifier les fichiers modifiés
+git status
+
+# 2. Ajouter tous les fichiers modifiés à l'index
+git add .
+
+# 3. Créer un commit avec un message descriptif
+git commit -m "feat: description de ce qui a été fait"
+
+# 4. Pousser vers GitHub
+git push origin main
+```
+
+**Exemples de messages de commit utiles :**
+```bash
+git commit -m "feat: ajout page upload photo front-end"
+git commit -m "feat: lambda IndexFaces - indexation S3 et DynamoDB"
+git commit -m "fix: correction CORS API Gateway"
+git commit -m "wip: intégration Cognito en cours"
+```
+
+> 💡 Si vous travaillez sur une fonctionnalité longue, utilisez le préfixe `wip:` (Work In Progress) pour signaler que ce commit est intermédiaire. Vous pouvez faire plusieurs commits dans la même session — il n'y a pas de limite.
+
+---
+
+#### B. Sauvegarder le code Lambda édité dans la console AWS
+
+Lorsque vous modifiez une fonction Lambda **directement dans l'éditeur de la console AWS**, le code n'est pas automatiquement sur GitHub. Suivez ces étapes :
+
+**Étape 1 — Déployer la fonction dans AWS (obligatoire pour qu'elle soit active)**
+
+Dans l'éditeur Lambda de la console AWS, cliquez sur le bouton **Deploy** après chaque modification. Sans ce clic, vos changements ne sont pas sauvegardés dans AWS.
+
+**Étape 2 — Copier le code dans un fichier local et committer sur GitHub**
+
+1. Sélectionnez tout le code dans l'éditeur Lambda (`Ctrl+A` puis `Ctrl+C`).
+2. Collez-le dans le fichier correspondant dans votre dépôt local (ex: `lambda/index_faces.py`).
+3. Effectuez un commit Git (voir section A ci-dessus).
+
+**Étape 3 — Alternative : télécharger le fichier `.zip` depuis la console**
+
+1. Dans la console Lambda, onglet **Code** → bouton **Upload from** → **.zip file**.
+2. Cliquez sur **Export function** (en haut à droite de l'éditeur) → **Download deployment package**.
+3. Décompressez le `.zip` et copiez les fichiers Python dans votre dépôt local, puis commitez.
+
+> ⚠️ **Ne comptez pas sur la console AWS** pour stocker votre code entre les sessions. Toujours avoir une copie sur GitHub est la seule garantie.
+
+---
+
+#### C. Sauvegarder les identifiants et références des ressources AWS
+
+Les noms et identifiants de vos ressources AWS (URL d'API, IDs Cognito, nom du bucket…) doivent être notés une seule fois dans un fichier versionné. Créez un fichier `RESSOURCES_AWS.md` à la racine du dépôt :
+
+```markdown
+# Références des ressources AWS
+
+| Ressource            | Valeur                                                         |
+|----------------------|----------------------------------------------------------------|
+| Bucket S3            | presences-faciales-photos-2026                                 |
+| Collection Rekognition | etudiants-collection                                         |
+| Table DynamoDB 1     | students                                                       |
+| Table DynamoDB 2     | presences                                                      |
+| Rôle IAM             | lambda-presences-faciales-role                                 |
+| User Pool ID Cognito | us-east-1_XXXXXXXXX  ← à compléter                            |
+| Client ID Cognito    | XXXXXXXXXXXXXXXXXXXXXXXXXX  ← à compléter                     |
+| URL API Gateway      | https://XXXXXXXXXX.execute-api.us-east-1.amazonaws.com/prod   |
+| Région AWS           | us-east-1                                                      |
+```
+
+Committez ce fichier sur GitHub dès que vous avez créé ou mis à jour une ressource AWS. Ainsi, toute l'équipe a accès aux bonnes valeurs sans avoir à se reconnecter à la console.
+
+> 💡 **Ne mettez jamais** les valeurs `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` ou `AWS_SESSION_TOKEN` dans ce fichier — ce sont des identifiants secrets qui changent à chaque session et ne doivent pas être versionnés.
+
+---
+
+#### D. Récapitulatif — que faire avant de fermer une session ?
+
+Avant de fermer le Learner Lab ou d'arrêter votre travail, vérifiez cette mini-checklist :
+
+- [ ] Le bouton **Deploy** a été cliqué pour chaque fonction Lambda modifiée dans la console AWS.
+- [ ] Tout le code local (front-end, scripts Lambda) a été commité (`git add . && git commit -m "..."`) et poussé (`git push`).
+- [ ] Les nouvelles URLs ou IDs de ressources AWS ont été ajoutés dans `RESSOURCES_AWS.md` et commités.
+- [ ] Le dépôt GitHub est à jour : vérifiez sur `https://github.com/Mmf45/GestionPresencesElevesParReconnaissanceFaciale` que votre dernier commit apparaît bien.
