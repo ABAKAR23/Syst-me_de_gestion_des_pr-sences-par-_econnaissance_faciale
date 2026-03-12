@@ -34,7 +34,7 @@ Ce document décrit en détail le flux de fonctionnement principal du système, 
 | Collection Rekognition | `etudiants-collection` |
 | Table DynamoDB étudiants | `students` |
 | Table DynamoDB présences | `presences` |
-| Rôle IAM Lambda | `lambda-presences-faciales-role` |
+| Rôle IAM Lambda | `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte standard) |
 | Lambda 1 | `IndexFaces` |
 | Lambda 2 | `SearchFacesByImage` |
 | Lambda 3 | `ManageStudents` |
