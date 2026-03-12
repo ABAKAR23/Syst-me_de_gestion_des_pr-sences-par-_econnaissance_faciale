@@ -107,7 +107,7 @@ Ce projet a pour objectif de concevoir et réaliser un **Système de Gestion des
 
 | Composant | Technologie | Rôle |
 |---|---|---|
-| Front-End | HTML / CSS / JavaScript (ou React) | Interface enseignant/administrateur |
+| Front-End | A decider | Interface enseignant/administrateur |
 | Stockage médias | Amazon S3 | Stockage des photos et vidéos importées |
 | Reconnaissance faciale | Amazon Rekognition | Détection, indexation et comparaison de visages |
 | Base de données | Amazon DynamoDB | Stockage des étudiants et des fiches de présence |
