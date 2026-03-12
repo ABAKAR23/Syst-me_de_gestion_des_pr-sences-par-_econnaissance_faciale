@@ -325,6 +325,22 @@
 
   </div>
 
+  <!-- NEW_PASSWORD_REQUIRED challenge — hidden until triggered by Sign In -->
+  <div id="newPasswordSection" class="grid no-print" style="display:none">
+    <div class="card" style="border-color:#f0abfc">
+      <h2>🔒 Nouveau mot de passe requis <span class="badge">NEW_PASSWORD_REQUIRED</span></h2>
+      <p style="font-size:0.82rem;color:#94a3b8;margin-top:0.5rem">
+        Votre compte a été créé avec un mot de passe temporaire. Veuillez définir un nouveau mot de passe permanent.
+      </p>
+      <label>Nouveau mot de passe <small style="color:#64748b">(min 8 car., maj, chiffre, symbole)</small></label>
+      <input type="password" id="newPassword" placeholder="NouveauMdp@2026" />
+      <label>Confirmer le nouveau mot de passe</label>
+      <input type="password" id="newPasswordConfirm" placeholder="NouveauMdp@2026" />
+      <button id="newPasswordBtn" onclick="doRespondToNewPassword()">Définir le mot de passe</button>
+      <div class="result" id="newPasswordResult"></div>
+    </div>
+  </div>
+
   <!-- JWT Token display -->
   <div class="token-box no-print">
     <h2>🎫 Token JWT (IdToken) — affiché après connexion réussie</h2>
@@ -546,6 +562,10 @@
   // In-memory attendance state used by Sections 3, 4 and 6
   let currentPresenceId = null;
   let currentAttendance = []; // [{ studentId, firstName, lastName, status, confidence, corrected }]
+
+  // In-memory state for Cognito NEW_PASSWORD_REQUIRED challenge
+  let pendingChallengeSession = null;  // Session token returned by InitiateAuth
+  let pendingChallengeUser    = null;  // USERNAME (email) for the challenge
 
   // ─── Cognito — SECRET_HASH (HMAC-SHA256) ───────────────────────────────────
   async function computeSecretHash(username) {
@@ -794,6 +814,19 @@
           SECRET_HASH: await computeSecretHash(email),
         },
       });
+      if (data.ChallengeName === 'NEW_PASSWORD_REQUIRED') {
+        pendingChallengeSession = data.Session;
+        pendingChallengeUser    = email;
+        document.getElementById('newPasswordSection').style.display = '';
+        document.getElementById('newPassword').value        = '';
+        document.getElementById('newPasswordConfirm').value = '';
+        setResult('signinResult', 'info',
+          '⚠️ Nouveau mot de passe requis.\n' +
+          'Veuillez remplir le formulaire ci-dessous pour définir votre mot de passe permanent.'
+        );
+        document.getElementById('newPassword').focus();
+        return;
+      }
       if (data.ChallengeName) {
         setResult('signinResult', 'info',
           '⚠️ Challenge Cognito requis : ' + data.ChallengeName + '\n' +
@@ -823,7 +856,65 @@
   // ─── Section 1 — Sign Out ───────────────────────────────────────────────────
   function doSignOut() {
     clearSession();
+    pendingChallengeSession = null;
+    pendingChallengeUser    = null;
+    document.getElementById('newPasswordSection').style.display = 'none';
     setResult('signinResult', 'info', 'ℹ️ Session locale effacée. Token révoqué côté client.');
+  }
+
+  // ─── Section 1 — Respond to NEW_PASSWORD_REQUIRED challenge ─────────────────
+  async function doRespondToNewPassword() {
+    const newPassword     = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('newPasswordConfirm').value;
+
+    if (!newPassword || !confirmPassword) {
+      return setResult('newPasswordResult', 'err', '⚠️ Veuillez remplir les deux champs de mot de passe.');
+    }
+    if (newPassword !== confirmPassword) {
+      return setResult('newPasswordResult', 'err', '❌ Les mots de passe ne correspondent pas.');
+    }
+    if (!pendingChallengeSession || !pendingChallengeUser) {
+      return setResult('newPasswordResult', 'err', '❌ Aucun challenge en cours. Veuillez vous reconnecter.');
+    }
+
+    setBtn('newPasswordBtn', true, 'Mise à jour en cours…');
+    setResult('newPasswordResult', 'info', '⏳ Mise à jour du mot de passe en cours…');
+    try {
+      const data = await cognitoRequest('RespondToAuthChallenge', {
+        ChallengeName:      'NEW_PASSWORD_REQUIRED',
+        ClientId:           CFG.clientId,
+        Session:            pendingChallengeSession,
+        ChallengeResponses: {
+          USERNAME:     pendingChallengeUser,
+          NEW_PASSWORD: newPassword,
+          SECRET_HASH:  await computeSecretHash(pendingChallengeUser),
+        },
+      });
+
+      // Clear pending challenge state
+      const completedUser     = pendingChallengeUser;
+      pendingChallengeSession = null;
+      pendingChallengeUser    = null;
+      document.getElementById('newPasswordSection').style.display = 'none';
+
+      const idToken     = data.AuthenticationResult.IdToken;
+      const accessToken = data.AuthenticationResult.AccessToken;
+      const expiresIn   = data.AuthenticationResult.ExpiresIn;
+      const payload     = showSession(idToken);
+      setResult('newPasswordResult', 'ok',
+        '✅ Mot de passe mis à jour et connecté !\n' +
+        'Utilisateur : ' + (payload.email || completedUser) + '\n' +
+        'Sub (userId) : ' + (payload.sub || '—') + '\n' +
+        'Expire dans : ' + expiresIn + ' s (' +
+          new Date(Date.now() + expiresIn * 1000).toLocaleTimeString('fr-FR') + ')\n\n' +
+        '🔑 AccessToken (début) :\n' + accessToken.substring(0, 60) + '…'
+      );
+      setResult('signinResult', 'ok', '✅ Connecté via nouveau mot de passe.');
+    } catch (err) {
+      setResult('newPasswordResult', 'err', '❌ ' + err.message);
+    } finally {
+      setBtn('newPasswordBtn', false, 'Définir le mot de passe');
+    }
   }
 
   // ─── Restore session on page load ───────────────────────────────────────────
