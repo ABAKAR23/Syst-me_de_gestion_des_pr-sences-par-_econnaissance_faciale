@@ -1,1366 +1,1583 @@
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Test Flux Principal — Gestion des Présences Faciales</title>
-  <!-- No external dependencies — uses native fetch() + Cognito/API Gateway REST API -->
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test Flux Principal — Gestion des Présences Faciales</title>
+    <!-- No external dependencies — uses native fetch() + Cognito/API Gateway REST API -->
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
 
-    body {
-      font-family: 'Segoe UI', system-ui, sans-serif;
-      background: #0f172a;
-      color: #e2e8f0;
-      min-height: 100vh;
-      padding: 2rem 1rem;
-    }
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+            padding: 2rem 1rem;
+        }
 
-    h1 {
-      text-align: center;
-      font-size: 1.5rem;
-      color: #7dd3fc;
-      margin-bottom: 0.4rem;
-    }
-    .subtitle {
-      text-align: center;
-      font-size: 0.8rem;
-      color: #64748b;
-      margin-bottom: 2rem;
-    }
+        h1 {
+            text-align: center;
+            font-size: 1.5rem;
+            color: #7dd3fc;
+            margin-bottom: 0.4rem;
+        }
 
-    .section-title {
-      max-width: 960px;
-      margin: 2rem auto 1rem;
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: #f0abfc;
-      border-bottom: 1px solid #334155;
-      padding-bottom: 0.5rem;
-    }
+        .subtitle {
+            text-align: center;
+            font-size: 0.8rem;
+            color: #64748b;
+            margin-bottom: 2rem;
+        }
 
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 1.5rem;
-      max-width: 960px;
-      margin: 0 auto;
-    }
-    .grid-wide {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 1.5rem;
-      max-width: 960px;
-      margin: 0 auto;
-    }
+        .section-title {
+            max-width: 960px;
+            margin: 2rem auto 1rem;
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #f0abfc;
+            border-bottom: 1px solid #334155;
+            padding-bottom: 0.5rem;
+        }
 
-    .card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 1.5rem;
-    }
-    .card h2 {
-      font-size: 1rem;
-      color: #7dd3fc;
-      margin-bottom: 1rem;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      flex-wrap: wrap;
-    }
-    .card h2 .badge {
-      font-size: 0.65rem;
-      background: #334155;
-      color: #94a3b8;
-      padding: 2px 7px;
-      border-radius: 999px;
-    }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            max-width: 960px;
+            margin: 0 auto;
+        }
 
-    label {
-      display: block;
-      font-size: 0.78rem;
-      color: #94a3b8;
-      margin-bottom: 0.3rem;
-      margin-top: 0.8rem;
-    }
-    input, select {
-      width: 100%;
-      padding: 0.55rem 0.75rem;
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      color: #e2e8f0;
-      font-size: 0.9rem;
-      outline: none;
-      transition: border-color 0.15s;
-    }
-    input:focus, select:focus { border-color: #7dd3fc; }
-    input[type="file"] { padding: 0.4rem 0.75rem; cursor: pointer; }
+        .grid-wide {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 1.5rem;
+            max-width: 960px;
+            margin: 0 auto;
+        }
 
-    button {
-      margin-top: 1rem;
-      width: 100%;
-      padding: 0.65rem;
-      background: #0ea5e9;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      font-size: 0.9rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-    button:hover { background: #0284c7; }
-    button:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
-    button.danger { background: #dc2626; }
-    button.danger:hover { background: #b91c1c; }
-    button.success { background: #16a34a; }
-    button.success:hover { background: #15803d; }
-    button.secondary { background: #7c3aed; }
-    button.secondary:hover { background: #6d28d9; }
+        .card {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 1.5rem;
+        }
 
-    .result {
-      margin-top: 1rem;
-      font-size: 0.78rem;
-      padding: 0.75rem;
-      border-radius: 8px;
-      white-space: pre-wrap;
-      word-break: break-all;
-      min-height: 2.5rem;
-      background: #0f172a;
-      border: 1px solid #334155;
-      color: #94a3b8;
-      display: none;
-    }
-    .result.ok   { border-color: #22c55e; color: #86efac; display: block; }
-    .result.err  { border-color: #ef4444; color: #fca5a5; display: block; }
-    .result.info { border-color: #7dd3fc; color: #bae6fd; display: block; }
+        .card h2 {
+            font-size: 1rem;
+            color: #7dd3fc;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
 
-    /* Config banner */
-    .config-info {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 1rem 1.5rem;
-      max-width: 960px;
-      margin: 0 auto 1.5rem;
-      font-size: 0.78rem;
-      color: #64748b;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 2rem;
-      align-items: center;
-    }
-    .config-info span { color: #7dd3fc; }
-    .config-info input {
-      flex: 1;
-      min-width: 260px;
-      font-size: 0.78rem;
-      padding: 0.3rem 0.6rem;
-    }
+        .card h2 .badge {
+            font-size: 0.65rem;
+            background: #334155;
+            color: #94a3b8;
+            padding: 2px 7px;
+            border-radius: 999px;
+        }
 
-    /* JWT box */
-    .token-box {
-      max-width: 960px;
-      margin: 1.5rem auto 0;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 1.5rem;
-    }
-    .token-box h2 { font-size: 1rem; color: #7dd3fc; margin-bottom: 0.75rem; }
-    #tokenDisplay {
-      font-size: 0.7rem;
-      word-break: break-all;
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 0.75rem;
-      color: #94a3b8;
-      min-height: 3rem;
-    }
-    #tokenDisplay.visible { color: #86efac; border-color: #22c55e; }
+        label {
+            display: block;
+            font-size: 0.78rem;
+            color: #94a3b8;
+            margin-bottom: 0.3rem;
+            margin-top: 0.8rem;
+        }
 
-    #signOutBtn {
-      max-width: 960px;
-      margin: 1rem auto 0;
-      display: none;
-      background: #dc2626;
-    }
-    #signOutBtn:hover { background: #b91c1c; }
+        input,
+        select {
+            width: 100%;
+            padding: 0.55rem 0.75rem;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.15s;
+        }
 
-    /* Attendance / student tables */
-    .presence-table-wrap { overflow-x: auto; margin-top: 1rem; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-    th {
-      background: #0f172a;
-      color: #7dd3fc;
-      padding: 0.5rem 0.75rem;
-      text-align: left;
-      border-bottom: 1px solid #334155;
-    }
-    td { padding: 0.45rem 0.75rem; border-bottom: 1px solid #1e293b; color: #e2e8f0; }
-    tr:hover td { background: #1e293b; }
-    .status-present { color: #86efac; font-weight: 600; }
-    .status-absent  { color: #fca5a5; font-weight: 600; }
-    .status-unid    { color: #fde68a; font-weight: 600; }
-    select.status-select {
-      padding: 0.25rem 0.4rem;
-      font-size: 0.78rem;
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 6px;
-      color: #e2e8f0;
-      width: auto;
-    }
+        input:focus,
+        select:focus {
+            border-color: #7dd3fc;
+        }
 
-    /* Image preview */
-    .img-preview {
-      margin-top: 0.75rem;
-      max-width: 100%;
-      max-height: 180px;
-      border-radius: 8px;
-      border: 1px solid #334155;
-      display: none;
-    }
+        input[type="file"] {
+            padding: 0.4rem 0.75rem;
+            cursor: pointer;
+        }
 
-    /* Stats chips */
-    .stats-row { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; }
-    .stat-chip {
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 0.4rem 0.75rem;
-      font-size: 0.78rem;
-    }
-    .stat-chip.green  { border-color: #22c55e; color: #86efac; }
-    .stat-chip.red    { border-color: #ef4444; color: #fca5a5; }
-    .stat-chip.yellow { border-color: #f59e0b; color: #fde68a; }
-    .stat-chip.blue   { border-color: #7dd3fc; color: #bae6fd; }
+        button {
+            margin-top: 1rem;
+            width: 100%;
+            padding: 0.65rem;
+            background: #0ea5e9;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
 
-    /* Export button row */
-    .export-row { display: flex; gap: 1rem; margin-top: 1rem; flex-wrap: wrap; }
-    .export-row button { margin-top: 0; flex: 1; min-width: 120px; }
+        button:hover {
+            background: #0284c7;
+        }
 
-    @media print {
-      body { background: #fff; color: #000; padding: 1rem; }
-      .no-print { display: none !important; }
-      table { font-size: 11pt; }
-      th { background: #eee; }
-      .status-present { color: green; }
-      .status-absent  { color: red; }
-      .status-unid    { color: orange; }
-      #printArea { display: block !important; }
-    }
-    #printArea { display: none; }
-  </style>
+        button:disabled {
+            background: #334155;
+            color: #64748b;
+            cursor: not-allowed;
+        }
+
+        button.danger {
+            background: #dc2626;
+        }
+
+        button.danger:hover {
+            background: #b91c1c;
+        }
+
+        button.success {
+            background: #16a34a;
+        }
+
+        button.success:hover {
+            background: #15803d;
+        }
+
+        button.secondary {
+            background: #7c3aed;
+        }
+
+        button.secondary:hover {
+            background: #6d28d9;
+        }
+
+        .result {
+            margin-top: 1rem;
+            font-size: 0.78rem;
+            padding: 0.75rem;
+            border-radius: 8px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            min-height: 2.5rem;
+            background: #0f172a;
+            border: 1px solid #334155;
+            color: #94a3b8;
+            display: none;
+        }
+
+        .result.ok {
+            border-color: #22c55e;
+            color: #86efac;
+            display: block;
+        }
+
+        .result.err {
+            border-color: #ef4444;
+            color: #fca5a5;
+            display: block;
+        }
+
+        .result.info {
+            border-color: #7dd3fc;
+            color: #bae6fd;
+            display: block;
+        }
+
+        /* Config banner */
+        .config-info {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 1rem 1.5rem;
+            max-width: 960px;
+            margin: 0 auto 1.5rem;
+            font-size: 0.78rem;
+            color: #64748b;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem 2rem;
+            align-items: center;
+        }
+
+        .config-info span {
+            color: #7dd3fc;
+        }
+
+        .config-info input {
+            flex: 1;
+            min-width: 260px;
+            font-size: 0.78rem;
+            padding: 0.3rem 0.6rem;
+        }
+
+        /* JWT box */
+        .token-box {
+            max-width: 960px;
+            margin: 1.5rem auto 0;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 1.5rem;
+        }
+
+        .token-box h2 {
+            font-size: 1rem;
+            color: #7dd3fc;
+            margin-bottom: 0.75rem;
+        }
+
+        #tokenDisplay {
+            font-size: 0.7rem;
+            word-break: break-all;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 0.75rem;
+            color: #94a3b8;
+            min-height: 3rem;
+        }
+
+        #tokenDisplay.visible {
+            color: #86efac;
+            border-color: #22c55e;
+        }
+
+        #signOutBtn {
+            max-width: 960px;
+            margin: 1rem auto 0;
+            display: none;
+            background: #dc2626;
+        }
+
+        #signOutBtn:hover {
+            background: #b91c1c;
+        }
+
+        /* Attendance / student tables */
+        .presence-table-wrap {
+            overflow-x: auto;
+            margin-top: 1rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.8rem;
+        }
+
+        th {
+            background: #0f172a;
+            color: #7dd3fc;
+            padding: 0.5rem 0.75rem;
+            text-align: left;
+            border-bottom: 1px solid #334155;
+        }
+
+        td {
+            padding: 0.45rem 0.75rem;
+            border-bottom: 1px solid #1e293b;
+            color: #e2e8f0;
+        }
+
+        tr:hover td {
+            background: #1e293b;
+        }
+
+        .status-present {
+            color: #86efac;
+            font-weight: 600;
+        }
+
+        .status-absent {
+            color: #fca5a5;
+            font-weight: 600;
+        }
+
+        .status-unid {
+            color: #fde68a;
+            font-weight: 600;
+        }
+
+        select.status-select {
+            padding: 0.25rem 0.4rem;
+            font-size: 0.78rem;
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 6px;
+            color: #e2e8f0;
+            width: auto;
+        }
+
+        /* Image preview */
+        .img-preview {
+            margin-top: 0.75rem;
+            max-width: 100%;
+            max-height: 180px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+            display: none;
+        }
+
+        /* Stats chips */
+        .stats-row {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-top: 0.75rem;
+        }
+
+        .stat-chip {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 0.4rem 0.75rem;
+            font-size: 0.78rem;
+        }
+
+        .stat-chip.green {
+            border-color: #22c55e;
+            color: #86efac;
+        }
+
+        .stat-chip.red {
+            border-color: #ef4444;
+            color: #fca5a5;
+        }
+
+        .stat-chip.yellow {
+            border-color: #f59e0b;
+            color: #fde68a;
+        }
+
+        .stat-chip.blue {
+            border-color: #7dd3fc;
+            color: #bae6fd;
+        }
+
+        /* Export button row */
+        .export-row {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .export-row button {
+            margin-top: 0;
+            flex: 1;
+            min-width: 120px;
+        }
+
+        @media print {
+            body {
+                background: #fff;
+                color: #000;
+                padding: 1rem;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+
+            table {
+                font-size: 11pt;
+            }
+
+            th {
+                background: #eee;
+            }
+
+            .status-present {
+                color: green;
+            }
+
+            .status-absent {
+                color: red;
+            }
+
+            .status-unid {
+                color: orange;
+            }
+
+            #printArea {
+                display: block !important;
+            }
+        }
+
+        #printArea {
+            display: none;
+        }
+    </style>
 </head>
+
 <body>
 
-  <h1>🎓 Test Flux Principal — Gestion des Présences par Reconnaissance Faciale</h1>
-  <p class="subtitle">
-    Test d'intégration complet · UC-01 → UC-06 · aucune dépendance externe · appels REST directs
-  </p>
+    <h1>🎓 Test Flux Principal — Gestion des Présences par Reconnaissance Faciale</h1>
+    <p class="subtitle">
+        Test d'intégration complet · UC-01 → UC-06 · aucune dépendance externe · appels REST directs
+    </p>
 
-  <!-- Config banner -->
-  <div class="config-info">
-    <div>User Pool ID : <span id="cfgPoolId"></span></div>
-    <div>Client ID : <span id="cfgClientId"></span></div>
-    <div>Région : <span id="cfgRegion"></span></div>
-    <label style="margin:0">URL API Gateway :</label>
-    <input type="text" id="cfgApiUrl"
-           placeholder="https://XXXXXXXXXX.execute-api.us-east-1.amazonaws.com/prod"
-           oninput="updateApiUrl(this.value)" />
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!--  SECTION 1 — AUTHENTIFICATION (UC-01)                     -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <div class="section-title no-print">🔐 Section 1 — Authentification (UC-01)</div>
-
-  <div class="grid no-print">
-
-    <!-- SIGN UP -->
-    <div class="card">
-      <h2>📝 Inscription <span class="badge">Sign Up</span></h2>
-      <label>Adresse e-mail</label>
-      <input type="email" id="signupEmail" placeholder="test@example.com" />
-      <label>Mot de passe <small style="color:#64748b">(min 8 car., maj, chiffre, symbole)</small></label>
-      <input type="password" id="signupPassword" placeholder="MonMdp@2026" />
-      <button id="signupBtn" onclick="doSignUp()">Créer le compte</button>
-      <div class="result" id="signupResult"></div>
+    <!-- Config banner -->
+    <div class="config-info">
+        <div>User Pool ID : <span id="cfgPoolId"></span></div>
+        <div>Client ID : <span id="cfgClientId"></span></div>
+        <div>Région : <span id="cfgRegion"></span></div>
+        <label style="margin:0">URL API Gateway :</label>
+        <input type="text" id="cfgApiUrl" placeholder="https://XXXXXXXXXX.execute-api.us-east-1.amazonaws.com/prod"
+            oninput="updateApiUrl(this.value)" />
     </div>
 
-    <!-- CONFIRM -->
-    <div class="card">
-      <h2>✉️ Confirmation <span class="badge">Verify Email</span></h2>
-      <label>Adresse e-mail (même que ci-dessus)</label>
-      <input type="email" id="confirmEmail" placeholder="test@example.com" />
-      <label>Code reçu par e-mail</label>
-      <input type="text" id="confirmCode" placeholder="123456" maxlength="10" />
-      <button id="confirmBtn" onclick="doConfirm()">Confirmer le compte</button>
-      <div class="result" id="confirmResult"></div>
-    </div>
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <!--  SECTION 1 — AUTHENTIFICATION (UC-01)                     -->
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <div class="section-title no-print">🔐 Section 1 — Authentification (UC-01)</div>
 
-    <!-- SIGN IN -->
-    <div class="card">
-      <h2>🔑 Connexion <span class="badge">Sign In</span></h2>
-      <label>Adresse e-mail</label>
-      <input type="email" id="signinEmail" placeholder="test@example.com" />
-      <label>Mot de passe</label>
-      <input type="password" id="signinPassword" placeholder="MonMdp@2026" />
-      <button id="signinBtn" onclick="doSignIn()">Se connecter</button>
-      <div class="result" id="signinResult"></div>
-    </div>
+    <div class="grid no-print">
 
-    <!-- RESEND CODE -->
-    <div class="card">
-      <h2>🔄 Renvoyer le code <span class="badge">Resend</span></h2>
-      <label>Adresse e-mail</label>
-      <input type="email" id="resendEmail" placeholder="test@example.com" />
-      <button id="resendBtn" onclick="doResend()">Renvoyer le code</button>
-      <div class="result" id="resendResult"></div>
-    </div>
-
-  </div>
-
-  <!-- NEW_PASSWORD_REQUIRED challenge — hidden until triggered by Sign In -->
-  <div id="newPasswordSection" class="grid no-print" style="display:none">
-    <div class="card" style="border-color:#f0abfc">
-      <h2>🔒 Nouveau mot de passe requis <span class="badge">NEW_PASSWORD_REQUIRED</span></h2>
-      <p style="font-size:0.82rem;color:#94a3b8;margin-top:0.5rem">
-        Votre compte a été créé avec un mot de passe temporaire. Veuillez définir un nouveau mot de passe permanent.
-      </p>
-      <label>Nouveau mot de passe <small style="color:#64748b">(min 8 car., maj, chiffre, symbole)</small></label>
-      <input type="password" id="newPassword" placeholder="NouveauMdp@2026" />
-      <label>Confirmer le nouveau mot de passe</label>
-      <input type="password" id="newPasswordConfirm" placeholder="NouveauMdp@2026" />
-      <button id="newPasswordBtn" onclick="doRespondToNewPassword()">Définir le mot de passe</button>
-      <div class="result" id="newPasswordResult"></div>
-    </div>
-  </div>
-
-  <!-- JWT Token display -->
-  <div class="token-box no-print">
-    <h2>🎫 Token JWT (IdToken) — affiché après connexion réussie</h2>
-    <div id="tokenDisplay">— En attente de connexion —</div>
-  </div>
-
-  <!-- Sign out -->
-  <button id="signOutBtn" class="no-print" onclick="doSignOut()">Se déconnecter</button>
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!--  SECTION 2 — INSCRIPTION ÉTUDIANT (UC-02) — Admin         -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <div class="section-title no-print">👤 Section 2 — Inscription d'un Étudiant (UC-02) — Administrateur</div>
-
-  <div class="grid no-print">
-
-    <!-- ADD STUDENT -->
-    <div class="card">
-      <h2>➕ Ajouter un étudiant <span class="badge">POST /students/index</span></h2>
-      <label>Prénom</label>
-      <input type="text" id="studentFirstName" placeholder="Pierre" />
-      <label>Nom</label>
-      <input type="text" id="studentLastName" placeholder="Dupont" />
-      <label>Classe</label>
-      <input type="text" id="studentClass" placeholder="Terminale-A" />
-      <label>Photo d'identité (fichier image)</label>
-      <input type="file" id="studentPhoto" accept="image/*"
-             onchange="previewImage('studentPhoto','studentPhotoPreview')" />
-      <img class="img-preview" id="studentPhotoPreview" alt="Aperçu photo étudiant" />
-      <button id="addStudentBtn" onclick="doAddStudent()">Enregistrer l'étudiant</button>
-      <div class="result" id="addStudentResult"></div>
-    </div>
-
-    <!-- LIST / DELETE STUDENTS -->
-    <div class="card">
-      <h2>📋 Liste des étudiants <span class="badge">GET /students</span></h2>
-      <label>Classe (laisser vide pour toutes les classes)</label>
-      <input type="text" id="listStudentsClass" placeholder="Terminale-A" />
-      <button id="listStudentsBtn" onclick="doListStudents()">Charger la liste</button>
-      <div class="result" id="listStudentsResult"></div>
-      <div id="studentsTableWrap" class="presence-table-wrap" style="display:none">
-        <table>
-          <thead>
-            <tr>
-              <th>Nom</th><th>Prénom</th><th>Classe</th>
-              <th>studentId</th><th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="studentsTableBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!--  SECTION 3 — PRISE DE PRÉSENCE AUTOMATIQUE (UC-04)        -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <div class="section-title no-print">📸 Section 3 — Prise de Présence Automatique (UC-04) — Enseignant</div>
-
-  <div class="grid-wide no-print">
-    <div class="card">
-      <h2>🤳 Importer photo de classe <span class="badge">POST /presences</span></h2>
-      <div class="grid" style="margin:0">
-        <div>
-          <label>Classe</label>
-          <input type="text" id="presenceClass" placeholder="Terminale-A" />
-          <label>Date de la séance</label>
-          <input type="date" id="presenceDate" />
-          <label>Photo de la salle de classe (fichier image)</label>
-          <input type="file" id="classPhoto" accept="image/*"
-                 onchange="previewImage('classPhoto','classPhotoPreview')" />
+        <!-- SIGN UP -->
+        <div class="card">
+            <h2>📝 Inscription <span class="badge">Sign Up</span></h2>
+            <label>Adresse e-mail</label>
+            <input type="email" id="signupEmail" placeholder="test@example.com" />
+            <label>Mot de passe <small style="color:#64748b">(min 8 car., maj, chiffre, symbole)</small></label>
+            <input type="password" id="signupPassword" placeholder="MonMdp@2026" />
+            <button id="signupBtn" onclick="doSignUp()">Créer le compte</button>
+            <div class="result" id="signupResult"></div>
         </div>
-        <div>
-          <label>Aperçu de la photo</label>
-          <img class="img-preview" id="classPhotoPreview" alt="Aperçu photo de classe"
-               style="display:block;max-height:160px;width:auto;margin-top:0.3rem" />
+
+        <!-- CONFIRM -->
+        <div class="card">
+            <h2>✉️ Confirmation <span class="badge">Verify Email</span></h2>
+            <label>Adresse e-mail (même que ci-dessus)</label>
+            <input type="email" id="confirmEmail" placeholder="test@example.com" />
+            <label>Code reçu par e-mail</label>
+            <input type="text" id="confirmCode" placeholder="123456" maxlength="10" />
+            <button id="confirmBtn" onclick="doConfirm()">Confirmer le compte</button>
+            <div class="result" id="confirmResult"></div>
         </div>
-      </div>
-      <button id="takeAttendanceBtn" onclick="doTakeAttendance()">
-        Lancer la reconnaissance faciale
-      </button>
-      <div class="result" id="takeAttendanceResult"></div>
-      <!-- Stats chips -->
-      <div class="stats-row" id="presenceStats" style="display:none">
-        <div class="stat-chip blue">Total : <strong id="statTotal">0</strong></div>
-        <div class="stat-chip green">Présents : <strong id="statPresent">0</strong></div>
-        <div class="stat-chip red">Absents : <strong id="statAbsent">0</strong></div>
-        <div class="stat-chip yellow">Non identifiés : <strong id="statUnid">0</strong></div>
-      </div>
-      <!-- Editable attendance table -->
-      <div class="presence-table-wrap" id="attendanceTableWrap" style="display:none">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th><th>Nom</th><th>Prénom</th>
-              <th>Statut automatique</th><th>Confiance (%)</th><th>Corriger</th>
-            </tr>
-          </thead>
-          <tbody id="attendanceTableBody"></tbody>
+
+        <!-- SIGN IN -->
+        <div class="card">
+            <h2>🔑 Connexion <span class="badge">Sign In</span></h2>
+            <label>Adresse e-mail</label>
+            <input type="email" id="signinEmail" placeholder="test@example.com" />
+            <label>Mot de passe</label>
+            <input type="password" id="signinPassword" placeholder="MonMdp@2026" />
+            <button id="signinBtn" onclick="doSignIn()">Se connecter</button>
+            <div class="result" id="signinResult"></div>
+        </div>
+
+        <!-- RESEND CODE -->
+        <div class="card">
+            <h2>🔄 Renvoyer le code <span class="badge">Resend</span></h2>
+            <label>Adresse e-mail</label>
+            <input type="email" id="resendEmail" placeholder="test@example.com" />
+            <button id="resendBtn" onclick="doResend()">Renvoyer le code</button>
+            <div class="result" id="resendResult"></div>
+        </div>
+
+    </div>
+
+    <!-- NEW_PASSWORD_REQUIRED challenge — hidden until triggered by Sign In -->
+    <div id="newPasswordSection" class="grid no-print" style="display:none">
+        <div class="card" style="border-color:#f0abfc">
+            <h2>🔒 Nouveau mot de passe requis <span class="badge">NEW_PASSWORD_REQUIRED</span></h2>
+            <p style="font-size:0.82rem;color:#94a3b8;margin-top:0.5rem">
+                Votre compte a été créé avec un mot de passe temporaire. Veuillez définir un nouveau mot de passe
+                permanent.
+            </p>
+            <label>Nouveau mot de passe <small style="color:#64748b">(min 8 car., maj, chiffre, symbole)</small></label>
+            <input type="password" id="newPassword" placeholder="NouveauMdp@2026" />
+            <label>Confirmer le nouveau mot de passe</label>
+            <input type="password" id="newPasswordConfirm" placeholder="NouveauMdp@2026" />
+            <button id="newPasswordBtn" onclick="doRespondToNewPassword()">Définir le mot de passe</button>
+            <div class="result" id="newPasswordResult"></div>
+        </div>
+    </div>
+
+    <!-- JWT Token display -->
+    <div class="token-box no-print">
+        <h2>🎫 Token JWT (IdToken) — affiché après connexion réussie</h2>
+        <div id="tokenDisplay">— En attente de connexion —</div>
+    </div>
+
+    <!-- Sign out -->
+    <button id="signOutBtn" class="no-print" onclick="doSignOut()">Se déconnecter</button>
+
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <!--  SECTION 2 — INSCRIPTION ETUDIANT (UC-02) — Admin         -->
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <div class="section-title no-print">👤 Section 2 — Inscription d'un Etudiant (UC-02) — Administrateur</div>
+
+    <div class="grid no-print">
+
+        <!-- ADD STUDENT -->
+        <div class="card">
+            <h2>➕ Ajouter un étudiant <span class="badge">POST /students/index</span></h2>
+            <label>Prénom</label>
+            <input type="text" id="studentFirstName" placeholder="Pierre" />
+            <label>Nom</label>
+            <input type="text" id="studentLastName" placeholder="Dupont" />
+            <label>Classe</label>
+            <input type="text" id="studentClass" placeholder="Terminale-A" />
+            <label>Photo d'identité (fichier image)</label>
+            <input type="file" id="studentPhoto" accept="image/*"
+                onchange="previewImage('studentPhoto','studentPhotoPreview')" />
+            <img class="img-preview" id="studentPhotoPreview" alt="Apercu photo etudiant" />
+            <button id="addStudentBtn" onclick="doAddStudent()">Enregistrer l'étudiant</button>
+            <div class="result" id="addStudentResult"></div>
+        </div>
+
+        <!-- LIST / DELETE STUDENTS -->
+        <div class="card">
+            <h2>📋 Liste des étudiants <span class="badge">GET /students</span></h2>
+            <label>Classe (laisser vide pour toutes les classes)</label>
+            <input type="text" id="listStudentsClass" placeholder="Terminale-A" />
+            <button id="listStudentsBtn" onclick="doListStudents()">Charger la liste</button>
+            <div class="result" id="listStudentsResult"></div>
+            <div id="studentsTableWrap" class="presence-table-wrap" style="display:none">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nom</th>
+                            <th>Prénom</th>
+                            <th>Classe</th>
+                            <th>studentId</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="studentsTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <!--  SECTION 3 — PRISE DE PRESENCE AUTOMATIQUE (UC-04)        -->
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <div class="section-title no-print">📸 Section 3 — Prise de Présence Automatique (UC-04) — Enseignant</div>
+
+    <div class="grid-wide no-print">
+        <div class="card">
+            <h2>🤳 Importer photo de classe <span class="badge">POST /presences</span></h2>
+            <div class="grid" style="margin:0">
+                <div>
+                    <label>Classe</label>
+                    <input type="text" id="presenceClass" placeholder="Terminale-A" />
+                    <label>Date de la séance</label>
+                    <input type="date" id="presenceDate" />
+                    <label>Photo de la salle de classe (fichier image)</label>
+                    <input type="file" id="classPhoto" accept="image/*"
+                        onchange="previewImage('classPhoto','classPhotoPreview')" />
+                </div>
+                <div>
+                    <label>Apercu de la photo</label>
+                    <img class="img-preview" id="classPhotoPreview" alt="Apercu photo de classe"
+                        style="display:block;max-height:160px;width:auto;margin-top:0.3rem" />
+                </div>
+            </div>
+            <button id="takeAttendanceBtn" onclick="doTakeAttendance()">
+                Lancer la reconnaissance faciale
+            </button>
+            <div class="result" id="takeAttendanceResult"></div>
+            <!-- Stats chips -->
+            <div class="stats-row" id="presenceStats" style="display:none">
+                <div class="stat-chip blue">Total : <strong id="statTotal">0</strong></div>
+                <div class="stat-chip green">Présents : <strong id="statPresent">0</strong></div>
+                <div class="stat-chip red">Absents : <strong id="statAbsent">0</strong></div>
+                <div class="stat-chip yellow">Non identifiés : <strong id="statUnid">0</strong></div>
+            </div>
+            <!-- Editable attendance table -->
+            <div class="presence-table-wrap" id="attendanceTableWrap" style="display:none">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Nom</th>
+                            <th>Prénom</th>
+                            <th>Statut automatique</th>
+                            <th>Confiance (%)</th>
+                            <th>Corriger</th>
+                        </tr>
+                    </thead>
+                    <tbody id="attendanceTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <!--  SECTION 4 — CORRECTION MANUELLE (UC-04c)                 -->
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <div class="section-title no-print">✏️ Section 4 — Correction Manuelle et Validation (UC-04c)</div>
+
+    <div class="grid-wide no-print">
+        <div class="card">
+            <h2>💾 Valider et enregistrer les corrections
+                <span class="badge">PUT /presences/{presenceId}</span>
+            </h2>
+            <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:0.5rem">
+                Modifiez les statuts dans le tableau ci-dessus (Section 3), puis cliquez sur
+                <strong style="color:#e2e8f0">Valider</strong> pour enregistrer les corrections.
+                Les lignes modifiées seront marquées <code style="color:#fde68a">corrected: true</code>.
+            </p>
+            <label>presenceId (rempli automatiquement après la prise de présence)</label>
+            <input type="text" id="correctionPresenceId" placeholder="PRES_TerminaleA_2026-03-12" readonly />
+            <button id="saveCorrectionBtn" class="success" onclick="doSaveCorrections()" disabled>Valider et enregistrer
+                les corrections</button>
+            <div class="result" id="correctionResult"></div>
+        </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <!--  SECTION 5 — HISTORIQUE (UC-05)                           -->
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <div class="section-title no-print">📅 Section 5 — Historique des Présences (UC-05)</div>
+
+    <div class="grid no-print">
+
+        <div class="card">
+            <h2>🔍 Consulter l'historique <span class="badge">GET /presences</span></h2>
+            <label>Classe (optionnel)</label>
+            <input type="text" id="historyClass" placeholder="Terminale-A" />
+            <label>Date début (optionnel)</label>
+            <input type="date" id="historyDateFrom" />
+            <label>Date fin (optionnel)</label>
+            <input type="date" id="historyDateTo" />
+            <label>studentId (optionnel — pour un étudiant précis)</label>
+            <input type="text" id="historyStudentId" placeholder="uuid de l'étudiant" />
+            <button id="historyBtn" onclick="doGetHistory()">Charger l'historique</button>
+            <div class="result" id="historyResult"></div>
+        </div>
+
+        <div class="card">
+            <h2>📄 Résultats de l'historique</h2>
+            <div id="historyTableWrap" class="presence-table-wrap">
+                <p style="font-size:0.8rem;color:#64748b">
+                    Lancez une recherche à gauche pour afficher les résultats ici.
+                </p>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <!--  SECTION 6 — EXPORT (UC-06)                               -->
+    <!-- ═══════════════════════════════════════════════════════════ -->
+    <div class="section-title no-print">📤 Section 6 — Export de la Fiche de Présence (UC-06)</div>
+
+    <div class="grid-wide no-print">
+        <div class="card">
+            <h2>⬇️ Exporter la fiche de présence <span class="badge">Client-side</span></h2>
+            <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:0.5rem">
+                La fiche affichée en Section 3 sera exportée. Lancez d'abord une prise de présence.
+            </p>
+            <div class="export-row">
+                <button class="secondary" onclick="doExportCSV()">⬇️ Exporter en CSV</button>
+                <button class="secondary" onclick="doExportPDF()">🖨️ Imprimer / Exporter PDF</button>
+            </div>
+            <div class="result" id="exportResult"></div>
+        </div>
+    </div>
+
+    <!-- Print-only area (hidden on screen, visible on print) -->
+    <div id="printArea">
+        <h2 id="printTitle" style="margin-bottom:1rem"></h2>
+        <table id="printTable" border="1" style="border-collapse:collapse;width:100%">
+            <thead id="printHead"></thead>
+            <tbody id="printBody"></tbody>
         </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!--  SECTION 4 — CORRECTION MANUELLE (UC-04c)                 -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <div class="section-title no-print">✏️ Section 4 — Correction Manuelle et Validation (UC-04c)</div>
-
-  <div class="grid-wide no-print">
-    <div class="card">
-      <h2>💾 Valider et enregistrer les corrections
-        <span class="badge">PUT /presences/{presenceId}</span>
-      </h2>
-      <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:0.5rem">
-        Modifiez les statuts dans le tableau ci-dessus (Section 3), puis cliquez sur
-        <strong style="color:#e2e8f0">Valider</strong> pour enregistrer les corrections.
-        Les lignes modifiées seront marquées <code style="color:#fde68a">corrected: true</code>.
-      </p>
-      <label>presenceId (rempli automatiquement après la prise de présence)</label>
-      <input type="text" id="correctionPresenceId"
-             placeholder="PRES_TerminaleA_2026-03-12" readonly />
-      <button id="saveCorrectionBtn" class="success" onclick="doSaveCorrections()"
-              disabled>Valider et enregistrer les corrections</button>
-      <div class="result" id="correctionResult"></div>
-    </div>
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!--  SECTION 5 — HISTORIQUE (UC-05)                           -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <div class="section-title no-print">📅 Section 5 — Historique des Présences (UC-05)</div>
-
-  <div class="grid no-print">
-
-    <div class="card">
-      <h2>🔍 Consulter l'historique <span class="badge">GET /presences</span></h2>
-      <label>Classe (optionnel)</label>
-      <input type="text" id="historyClass" placeholder="Terminale-A" />
-      <label>Date début (optionnel)</label>
-      <input type="date" id="historyDateFrom" />
-      <label>Date fin (optionnel)</label>
-      <input type="date" id="historyDateTo" />
-      <label>studentId (optionnel — pour un étudiant précis)</label>
-      <input type="text" id="historyStudentId" placeholder="uuid de l'étudiant" />
-      <button id="historyBtn" onclick="doGetHistory()">Charger l'historique</button>
-      <div class="result" id="historyResult"></div>
     </div>
 
-    <div class="card">
-      <h2>📄 Résultats de l'historique</h2>
-      <div id="historyTableWrap" class="presence-table-wrap">
-        <p style="font-size:0.8rem;color:#64748b">
-          Lancez une recherche à gauche pour afficher les résultats ici.
-        </p>
-      </div>
-    </div>
-
-  </div>
-
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <!--  SECTION 6 — EXPORT (UC-06)                               -->
-  <!-- ═══════════════════════════════════════════════════════════ -->
-  <div class="section-title no-print">📤 Section 6 — Export de la Fiche de Présence (UC-06)</div>
-
-  <div class="grid-wide no-print">
-    <div class="card">
-      <h2>⬇️ Exporter la fiche de présence <span class="badge">Client-side</span></h2>
-      <p style="font-size:0.8rem;color:#94a3b8;margin-bottom:0.5rem">
-        La fiche affichée en Section 3 sera exportée. Lancez d'abord une prise de présence.
-      </p>
-      <div class="export-row">
-        <button class="secondary" onclick="doExportCSV()">⬇️ Exporter en CSV</button>
-        <button class="secondary" onclick="doExportPDF()">🖨️ Imprimer / Exporter PDF</button>
-      </div>
-      <div class="result" id="exportResult"></div>
-    </div>
-  </div>
-
-  <!-- Print-only area (hidden on screen, visible on print) -->
-  <div id="printArea">
-    <h2 id="printTitle" style="margin-bottom:1rem"></h2>
-    <table id="printTable" border="1" style="border-collapse:collapse;width:100%">
-      <thead id="printHead"></thead>
-      <tbody id="printBody"></tbody>
-    </table>
-  </div>
-
-  <div style="height:3rem"></div>
-
-<script>
-  // ─── Configuration ─────────────────────────────────────────────────────────
-  const CFG = {
-    region:       'us-east-1',
-    userPoolId:   'us-east-1_SBY9LgqaI',
-    clientId:     '11as6kakgkthibrv7rjvrsget2',
-    // Client secret — requis car le App Client Cognito est configuré avec un secret.
-    // Obtenez-le dans AWS Console → Cognito → User Pools → App clients → Afficher le secret.
-    clientSecret: 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET',
-    // URL de base de l'API Gateway (stage prod)
-    // Format : https://XXXXXXXXXX.execute-api.us-east-1.amazonaws.com/prod
-    apiUrl: 'REMPLACEZ_PAR_VOTRE_API_GATEWAY_URL',
-  };
-
-  // Populate config banner
-  document.getElementById('cfgPoolId').textContent   = CFG.userPoolId;
-  document.getElementById('cfgClientId').textContent = CFG.clientId;
-  document.getElementById('cfgRegion').textContent   = CFG.region;
-  document.getElementById('cfgApiUrl').value =
-    CFG.apiUrl !== 'REMPLACEZ_PAR_VOTRE_API_GATEWAY_URL' ? CFG.apiUrl : '';
-
-  // Allow runtime override of API URL via config banner
-  function updateApiUrl(val) { CFG.apiUrl = val.trim().replace(/\/$/, ''); }
-
-  // Session state
-  const SESSION_KEY = 'cognitoTestIdToken';
-
-  // In-memory attendance state used by Sections 3, 4 and 6
-  let currentPresenceId = null;
-  let currentAttendance = []; // [{ studentId, firstName, lastName, status, confidence, corrected }]
-
-  // In-memory state for Cognito NEW_PASSWORD_REQUIRED challenge
-  let pendingChallengeSession = null;  // Session token returned by InitiateAuth
-  let pendingChallengeUser    = null;  // USERNAME (email) for the challenge
-
-  // ─── Cognito — SECRET_HASH (HMAC-SHA256) ───────────────────────────────────
-  async function computeSecretHash(username) {
-    if (!CFG.clientSecret || CFG.clientSecret === 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET') {
-      throw new Error(
-        'clientSecret non configuré. Remplacez CFG.clientSecret dans index.html par ' +
-        'la valeur affichée dans AWS Console → Cognito → App clients → Afficher le secret client.'
-      );
-    }
-    const message     = new TextEncoder().encode(username + CFG.clientId);
-    const keyMaterial = new TextEncoder().encode(CFG.clientSecret);
-    const key = await crypto.subtle.importKey(
-      'raw', keyMaterial, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
-    );
-    const signature = await crypto.subtle.sign('HMAC', key, message);
-    return btoa(Array.from(new Uint8Array(signature), b => String.fromCharCode(b)).join(''));
-  }
-
-  const COGNITO_ENDPOINT = `https://cognito-idp.${CFG.region}.amazonaws.com/`;
-
-  // ─── Core helpers ───────────────────────────────────────────────────────────
-
-  // Raw Cognito REST call
-  async function cognitoRequest(target, body) {
-    const response = await fetch(COGNITO_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-amz-json-1.1',
-        'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}`,
-      },
-      body: JSON.stringify(body),
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      const msg = data.message || data.Message || data.__type || 'Erreur inconnue';
-      throw new Error(`[${data.__type || response.status}] ${msg}`);
-    }
-    return data;
-  }
-
-  // Authenticated API Gateway call
-  async function apiRequest(method, path, body) {
-    const baseUrl = CFG.apiUrl;
-    if (!baseUrl || baseUrl === 'REMPLACEZ_PAR_VOTRE_API_GATEWAY_URL') {
-      throw new Error(
-        'URL API Gateway non configurée. Renseignez CFG.apiUrl dans index.html ' +
-        'ou saisissez l\'URL dans le champ de configuration en haut de page.'
-      );
-    }
-    const idToken = sessionStorage.getItem(SESSION_KEY);
-    if (!idToken) {
-      throw new Error(
-        'Non authentifié. Veuillez vous connecter (Section 1) avant d\'utiliser cette fonction.'
-      );
-    }
-    const headers = {
-      'Content-Type':  'application/json',
-      'Authorization': 'Bearer ' + idToken,   // Cognito JWT Authorizer
-    };
-    const options = { method, headers };
-    if (body !== undefined && body !== null) {
-      options.body = JSON.stringify(body);
-    }
-    const response = await fetch(`${baseUrl}${path}`, options);
-
-    let data;
-    const ct = response.headers.get('content-type') || '';
-    if (ct.includes('application/json')) {
-      data = await response.json();
-    } else {
-      const text = await response.text();
-      try { data = JSON.parse(text); } catch (_) { data = { message: text }; }
-    }
-    if (!response.ok) {
-      const msg = (typeof data === 'object' && data !== null)
-        ? (data.message || data.error || JSON.stringify(data))
-        : String(data);
-      throw new Error(`[HTTP ${response.status}] ${msg}`);
-    }
-    return data;
-  }
-
-  // ─── UI helpers ─────────────────────────────────────────────────────────────
-  function setResult(id, type, msg) {
-    const el = document.getElementById(id);
-    el.className = 'result ' + type;
-    el.textContent = msg;
-  }
-
-  function setBtn(id, disabled, label) {
-    const btn = document.getElementById(id);
-    btn.disabled = disabled;
-    if (label) btn.textContent = label;
-  }
-
-  function decodeJwtPayload(token) {
-    try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); }
-    catch (_) { return {}; }
-  }
-
-  function showSession(idToken) {
-    const payload = decodeJwtPayload(idToken);
-    const tokenEl = document.getElementById('tokenDisplay');
-    tokenEl.textContent = idToken;
-    tokenEl.className = 'visible';
-    sessionStorage.setItem(SESSION_KEY, idToken);
-
-    const signOutBtn = document.getElementById('signOutBtn');
-    signOutBtn.style.display = 'block';
-    signOutBtn.textContent =
-      'Se déconnecter (' + (payload.email || payload['cognito:username'] || '—') + ')';
-    return payload;
-  }
-
-  function clearSession() {
-    sessionStorage.removeItem(SESSION_KEY);
-    const tokenEl = document.getElementById('tokenDisplay');
-    tokenEl.textContent = '— Déconnecté —';
-    tokenEl.className = '';
-    document.getElementById('signOutBtn').style.display = 'none';
-  }
-
-  // Read a File input as base64 string (without the data-URI prefix)
-  function fileToBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload  = () => resolve(reader.result.split(',')[1]);
-      reader.onerror = () => reject(new Error('Impossible de lire le fichier image.'));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  // Show an image preview for a file input
-  function previewImage(inputId, previewId) {
-    const file = document.getElementById(inputId).files[0];
-    const img  = document.getElementById(previewId);
-    if (!file) { img.style.display = 'none'; return; }
-    img.src = URL.createObjectURL(file);
-    img.style.display = 'block';
-  }
-
-  // HTML-escape to prevent XSS in dynamically-built table cells
-  function escHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  // ─── Section 1 — Sign Up ────────────────────────────────────────────────────
-  async function doSignUp() {
-    const email    = document.getElementById('signupEmail').value.trim();
-    const password = document.getElementById('signupPassword').value;
-    if (!email || !password) {
-      return setResult('signupResult', 'err', '⚠️ Veuillez remplir l\'e-mail et le mot de passe.');
-    }
-    setBtn('signupBtn', true, 'Inscription en cours…');
-    setResult('signupResult', 'info', '⏳ Inscription en cours…');
-    try {
-      const data = await cognitoRequest('SignUp', {
-        ClientId:       CFG.clientId,
-        SecretHash:     await computeSecretHash(email),
-        Username:       email,
-        Password:       password,
-        UserAttributes: [{ Name: 'email', Value: email }],
-      });
-      document.getElementById('confirmEmail').value = email;
-      setResult('signupResult', 'ok',
-        '✅ Compte créé !\nUserSub : ' + data.UserSub +
-        '\nConfirmation requise : ' + data.UserConfirmed +
-        '\n\nUn code de vérification a été envoyé à ' + email + '.' +
-        '\nRemplissez la carte "Confirmation" ci-dessus.'
-      );
-    } catch (err) {
-      setResult('signupResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('signupBtn', false, 'Créer le compte');
-    }
-  }
-
-  // ─── Section 1 — Confirm Sign Up ────────────────────────────────────────────
-  async function doConfirm() {
-    const email = document.getElementById('confirmEmail').value.trim();
-    const code  = document.getElementById('confirmCode').value.trim();
-    if (!email || !code) {
-      return setResult('confirmResult', 'err', '⚠️ Veuillez remplir l\'e-mail et le code.');
-    }
-    setBtn('confirmBtn', true, 'Confirmation en cours…');
-    setResult('confirmResult', 'info', '⏳ Confirmation en cours…');
-    try {
-      await cognitoRequest('ConfirmSignUp', {
-        ClientId:         CFG.clientId,
-        SecretHash:       await computeSecretHash(email),
-        Username:         email,
-        ConfirmationCode: code,
-      });
-      document.getElementById('signinEmail').value = email;
-      setResult('confirmResult', 'ok', '✅ Compte confirmé !\nVous pouvez maintenant vous connecter.');
-    } catch (err) {
-      setResult('confirmResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('confirmBtn', false, 'Confirmer le compte');
-    }
-  }
-
-  // ─── Section 1 — Resend Confirmation Code ───────────────────────────────────
-  async function doResend() {
-    const email = document.getElementById('resendEmail').value.trim();
-    if (!email) {
-      return setResult('resendResult', 'err', '⚠️ Veuillez entrer votre adresse e-mail.');
-    }
-    setBtn('resendBtn', true, 'Envoi en cours…');
-    setResult('resendResult', 'info', '⏳ Envoi en cours…');
-    try {
-      await cognitoRequest('ResendConfirmationCode', {
-        ClientId:   CFG.clientId,
-        SecretHash: await computeSecretHash(email),
-        Username:   email,
-      });
-      setResult('resendResult', 'ok', '✅ Code de confirmation renvoyé à ' + email);
-    } catch (err) {
-      setResult('resendResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('resendBtn', false, 'Renvoyer le code');
-    }
-  }
-
-  // ─── Section 1 — Sign In (USER_PASSWORD_AUTH) ───────────────────────────────
-  async function doSignIn() {
-    const email    = document.getElementById('signinEmail').value.trim();
-    const password = document.getElementById('signinPassword').value;
-    if (!email || !password) {
-      return setResult('signinResult', 'err', '⚠️ Veuillez remplir l\'e-mail et le mot de passe.');
-    }
-    setBtn('signinBtn', true, 'Connexion en cours…');
-    setResult('signinResult', 'info', '⏳ Connexion en cours…');
-    try {
-      const data = await cognitoRequest('InitiateAuth', {
-        AuthFlow:       'USER_PASSWORD_AUTH',
-        ClientId:       CFG.clientId,
-        AuthParameters: {
-          USERNAME:    email,
-          PASSWORD:    password,
-          SECRET_HASH: await computeSecretHash(email),
-        },
-      });
-      if (data.ChallengeName === 'NEW_PASSWORD_REQUIRED') {
-        pendingChallengeSession = data.Session;
-        pendingChallengeUser    = email;
-        document.getElementById('newPasswordSection').style.display = '';
-        document.getElementById('newPassword').value        = '';
-        document.getElementById('newPasswordConfirm').value = '';
-        setResult('signinResult', 'info',
-          '⚠️ Nouveau mot de passe requis.\n' +
-          'Veuillez remplir le formulaire ci-dessous pour définir votre mot de passe permanent.'
-        );
-        document.getElementById('newPassword').focus();
-        return;
-      }
-      if (data.ChallengeName) {
-        setResult('signinResult', 'info',
-          '⚠️ Challenge Cognito requis : ' + data.ChallengeName + '\n' +
-          JSON.stringify(data.ChallengeParameters, null, 2)
-        );
-        return;
-      }
-      const idToken     = data.AuthenticationResult.IdToken;
-      const accessToken = data.AuthenticationResult.AccessToken;
-      const expiresIn   = data.AuthenticationResult.ExpiresIn;
-      const payload     = showSession(idToken);
-      setResult('signinResult', 'ok',
-        '✅ Connecté !\n' +
-        'Utilisateur : ' + (payload.email || email) + '\n' +
-        'Sub (userId) : ' + (payload.sub || '—') + '\n' +
-        'Expire dans : ' + expiresIn + ' s (' +
-          new Date(Date.now() + expiresIn * 1000).toLocaleTimeString('fr-FR') + ')\n\n' +
-        '🔑 AccessToken (début) :\n' + accessToken.substring(0, 60) + '…'
-      );
-    } catch (err) {
-      setResult('signinResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('signinBtn', false, 'Se connecter');
-    }
-  }
-
-  // ─── Section 1 — Sign Out ───────────────────────────────────────────────────
-  function doSignOut() {
-    clearSession();
-    pendingChallengeSession = null;
-    pendingChallengeUser    = null;
-    document.getElementById('newPasswordSection').style.display = 'none';
-    setResult('signinResult', 'info', 'ℹ️ Session locale effacée. Token révoqué côté client.');
-  }
-
-  // ─── Section 1 — Respond to NEW_PASSWORD_REQUIRED challenge ─────────────────
-  async function doRespondToNewPassword() {
-    const newPassword     = document.getElementById('newPassword').value;
-    const confirmPassword = document.getElementById('newPasswordConfirm').value;
-
-    if (!newPassword || !confirmPassword) {
-      return setResult('newPasswordResult', 'err', '⚠️ Veuillez remplir les deux champs de mot de passe.');
-    }
-    if (newPassword !== confirmPassword) {
-      return setResult('newPasswordResult', 'err', '❌ Les mots de passe ne correspondent pas.');
-    }
-    if (!pendingChallengeSession || !pendingChallengeUser) {
-      return setResult('newPasswordResult', 'err', '❌ Aucun challenge en cours. Veuillez vous reconnecter.');
-    }
-
-    setBtn('newPasswordBtn', true, 'Mise à jour en cours…');
-    setResult('newPasswordResult', 'info', '⏳ Mise à jour du mot de passe en cours…');
-    try {
-      const data = await cognitoRequest('RespondToAuthChallenge', {
-        ChallengeName:      'NEW_PASSWORD_REQUIRED',
-        ClientId:           CFG.clientId,
-        Session:            pendingChallengeSession,
-        ChallengeResponses: {
-          USERNAME:     pendingChallengeUser,
-          NEW_PASSWORD: newPassword,
-          SECRET_HASH:  await computeSecretHash(pendingChallengeUser),
-        },
-      });
-
-      // Clear pending challenge state
-      const completedUser     = pendingChallengeUser;
-      pendingChallengeSession = null;
-      pendingChallengeUser    = null;
-      document.getElementById('newPasswordSection').style.display = 'none';
-
-      const idToken     = data.AuthenticationResult.IdToken;
-      const accessToken = data.AuthenticationResult.AccessToken;
-      const expiresIn   = data.AuthenticationResult.ExpiresIn;
-      const payload     = showSession(idToken);
-      setResult('newPasswordResult', 'ok',
-        '✅ Mot de passe mis à jour et connecté !\n' +
-        'Utilisateur : ' + (payload.email || completedUser) + '\n' +
-        'Sub (userId) : ' + (payload.sub || '—') + '\n' +
-        'Expire dans : ' + expiresIn + ' s (' +
-          new Date(Date.now() + expiresIn * 1000).toLocaleTimeString('fr-FR') + ')\n\n' +
-        '🔑 AccessToken (début) :\n' + accessToken.substring(0, 60) + '…'
-      );
-      setResult('signinResult', 'ok', '✅ Connecté via nouveau mot de passe.');
-    } catch (err) {
-      setResult('newPasswordResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('newPasswordBtn', false, 'Définir le mot de passe');
-    }
-  }
-
-  // ─── Restore session on page load ───────────────────────────────────────────
-  window.addEventListener('DOMContentLoaded', () => {
-    // Set today's date as default for the attendance form
-    const today = new Date().toISOString().split('T')[0];
-    document.getElementById('presenceDate').value = today;
-
-    const saved = sessionStorage.getItem(SESSION_KEY);
-    if (!saved) return;
-    const payload = decodeJwtPayload(saved);
-    const now     = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) {
-      sessionStorage.removeItem(SESSION_KEY);
-      return;
-    }
-    showSession(saved);
-    setResult('signinResult', 'ok',
-      '✅ Session restaurée depuis le cache local\n' +
-      'Utilisateur : ' + (payload.email || '—') + '\n' +
-      'Expire le : ' + new Date((payload.exp || 0) * 1000).toLocaleString('fr-FR')
-    );
-  });
-
-  // ─── Section 2 — Add Student (POST /students/index) ─────────────────────────
-  async function doAddStudent() {
-    const firstName = document.getElementById('studentFirstName').value.trim();
-    const lastName  = document.getElementById('studentLastName').value.trim();
-    const className = document.getElementById('studentClass').value.trim();
-    const fileInput = document.getElementById('studentPhoto');
-
-    if (!firstName || !lastName || !className) {
-      return setResult('addStudentResult', 'err',
-        '⚠️ Veuillez remplir le prénom, le nom et la classe.');
-    }
-    if (!fileInput.files.length) {
-      return setResult('addStudentResult', 'err',
-        '⚠️ Veuillez sélectionner une photo d\'identité.');
-    }
-    setBtn('addStudentBtn', true, 'Enregistrement en cours…');
-    setResult('addStudentResult', 'info',
-      '⏳ Upload de la photo et indexation du visage en cours…');
-    try {
-      const imageBase64 = await fileToBase64(fileInput.files[0]);
-      const data = await apiRequest('POST', '/students/index', {
-        firstName, lastName, className, imageBase64,
-      });
-      setResult('addStudentResult', 'ok',
-        '✅ Étudiant enregistré avec succès !\n' +
-        'studentId : ' + (data.studentId || '—') + '\n' +
-        'faceId    : ' + (data.faceId    || '—') + '\n' +
-        (data.message ? '\n' + data.message : '')
-      );
-      // Pre-fill the list class field
-      document.getElementById('listStudentsClass').value = className;
-    } catch (err) {
-      setResult('addStudentResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('addStudentBtn', false, 'Enregistrer l\'étudiant');
-    }
-  }
-
-  // ─── Section 2 — List Students (GET /students) ──────────────────────────────
-  async function doListStudents() {
-    const className = document.getElementById('listStudentsClass').value.trim();
-    setBtn('listStudentsBtn', true, 'Chargement…');
-    setResult('listStudentsResult', 'info', '⏳ Chargement de la liste des étudiants…');
-    try {
-      const path     = className
-        ? '/students?className=' + encodeURIComponent(className)
-        : '/students';
-      const data     = await apiRequest('GET', path);
-      const students = Array.isArray(data) ? data : (data.students || data.items || []);
-
-      if (!students.length) {
-        setResult('listStudentsResult', 'info',
-          'ℹ️ Aucun étudiant trouvé' +
-          (className ? ' pour la classe ' + className : '') + '.'
-        );
-        document.getElementById('studentsTableWrap').style.display = 'none';
-        return;
-      }
-      setResult('listStudentsResult', 'ok',
-        '✅ ' + students.length + ' étudiant(s) trouvé(s)' +
-        (className ? ' dans la classe ' + className : '') + '.'
-      );
-
-      const tbody = document.getElementById('studentsTableBody');
-      tbody.innerHTML = '';
-      students.forEach(s => {
-        const sid  = escHtml(s.studentId || '');
-        const name = escHtml((s.firstName || '') + ' ' + (s.lastName || ''));
-        const tr   = document.createElement('tr');
-        tr.innerHTML =
-          '<td>' + escHtml(s.lastName  || '—') + '</td>' +
-          '<td>' + escHtml(s.firstName || '—') + '</td>' +
-          '<td>' + escHtml(s.className || '—') + '</td>' +
-          '<td style="font-size:0.7rem;color:#64748b">' + sid + '</td>' +
-          '<td>' +
-            '<button class="danger"' +
-            ' style="margin:0;padding:0.3rem 0.6rem;font-size:0.75rem;width:auto"' +
-            ' onclick="doDeleteStudent(\'' + sid + '\',\'' + name + '\')">' +
-            'Supprimer</button>' +
-          '</td>';
-        tbody.appendChild(tr);
-      });
-      document.getElementById('studentsTableWrap').style.display = 'block';
-    } catch (err) {
-      setResult('listStudentsResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('listStudentsBtn', false, 'Charger la liste');
-    }
-  }
-
-  // ─── Section 2 — Delete Student (DELETE /students/{studentId}) ──────────────
-  async function doDeleteStudent(studentId, name) {
-    if (!confirm('Confirmer la suppression de l\'étudiant "' + name +
-                 '" ?\n\nCette action est irréversible.')) return;
-    try {
-      await apiRequest('DELETE', '/students/' + encodeURIComponent(studentId));
-      setResult('listStudentsResult', 'ok',
-        '✅ Étudiant "' + name + '" supprimé avec succès.');
-      doListStudents();
-    } catch (err) {
-      setResult('listStudentsResult', 'err', '❌ Impossible de supprimer : ' + err.message);
-    }
-  }
-
-  // ─── Section 3 — Take Attendance (POST /presences) ──────────────────────────
-  async function doTakeAttendance() {
-    const className = document.getElementById('presenceClass').value.trim();
-    const date      = document.getElementById('presenceDate').value;
-    const fileInput = document.getElementById('classPhoto');
-
-    if (!className) {
-      return setResult('takeAttendanceResult', 'err',
-        '⚠️ Veuillez saisir le nom de la classe.');
-    }
-    if (!date) {
-      return setResult('takeAttendanceResult', 'err',
-        '⚠️ Veuillez sélectionner la date de la séance.');
-    }
-    if (!fileInput.files.length) {
-      return setResult('takeAttendanceResult', 'err',
-        '⚠️ Veuillez sélectionner la photo de la classe.');
-    }
-
-    setBtn('takeAttendanceBtn', true, '🔍 Reconnaissance en cours…');
-    setResult('takeAttendanceResult', 'info',
-      '⏳ Upload de la photo et reconnaissance faciale en cours…\n' +
-      'Cela peut prendre jusqu\'à 30 secondes.');
-    document.getElementById('presenceStats').style.display       = 'none';
-    document.getElementById('attendanceTableWrap').style.display = 'none';
-
-    try {
-      const imageBase64 = await fileToBase64(fileInput.files[0]);
-      const data = await apiRequest('POST', '/presences', {
-        imageBase64, className, date,
-      });
-
-      currentPresenceId = data.presenceId || null;
-      const presences   = data.presences  || data.attendanceList || [];
-
-      currentAttendance = presences.map(p => ({
-        studentId:  p.studentId  || '—',
-        firstName:  p.firstName  || '?',
-        lastName:   p.lastName   || '?',
-        status:     p.status     || 'ABSENT',
-        confidence: p.confidence || 0,
-        corrected:  false,
-      }));
-
-      const total   = data.totalStudents     || presences.length;
-      const present = data.presentCount      || presences.filter(p => p.status === 'PRÉSENT').length;
-      const absent  = data.absentCount       || presences.filter(p => p.status === 'ABSENT').length;
-      const unid    = data.unidentifiedCount || presences.filter(p => p.status === 'NON IDENTIFIÉ').length;
-
-      document.getElementById('statTotal').textContent   = total;
-      document.getElementById('statPresent').textContent = present;
-      document.getElementById('statAbsent').textContent  = absent;
-      document.getElementById('statUnid').textContent    = unid;
-      document.getElementById('presenceStats').style.display = 'flex';
-
-      renderAttendanceTable();
-
-      if (currentPresenceId) {
-        document.getElementById('correctionPresenceId').value = currentPresenceId;
-        setBtn('saveCorrectionBtn', false, 'Valider et enregistrer les corrections');
-      }
-
-      setResult('takeAttendanceResult', 'ok',
-        '✅ Reconnaissance terminée !\n' +
-        'presenceId     : ' + (currentPresenceId || '—') + '\n' +
-        'Classe         : ' + className + '\n' +
-        'Date           : ' + date + '\n' +
-        'Total          : ' + total + ' étudiants\n' +
-        'Présents       : ' + present + '\n' +
-        'Absents        : ' + absent + '\n' +
-        'Non identifiés : ' + unid
-      );
-    } catch (err) {
-      setResult('takeAttendanceResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('takeAttendanceBtn', false, 'Lancer la reconnaissance faciale');
-    }
-  }
-
-  // Build (or rebuild) the editable attendance table from currentAttendance
-  function renderAttendanceTable() {
-    const tbody = document.getElementById('attendanceTableBody');
-    tbody.innerHTML = '';
-    currentAttendance.forEach((row, idx) => {
-      const statusClass =
-        row.status === 'PRÉSENT'       ? 'status-present' :
-        row.status === 'ABSENT'        ? 'status-absent'  :
-        row.status === 'NON IDENTIFIÉ' ? 'status-unid'    : '';
-      const tr = document.createElement('tr');
-      tr.innerHTML =
-        '<td>' + (idx + 1) + '</td>' +
-        '<td>' + escHtml(row.lastName)  + '</td>' +
-        '<td>' + escHtml(row.firstName) + '</td>' +
-        '<td class="' + statusClass + '">' +
-          escHtml(row.status) + (row.corrected ? ' ✏️' : '') +
-        '</td>' +
-        '<td>' + (row.confidence > 0 ? row.confidence.toFixed(1) + ' %' : '—') + '</td>' +
-        '<td>' +
-          '<select class="status-select" data-idx="' + idx + '"' +
-          ' onchange="updateAttendanceStatus(this)">' +
-            '<option value="PRÉSENT"' +
-              (row.status === 'PRÉSENT' ? ' selected' : '') + '>PRÉSENT</option>' +
-            '<option value="ABSENT"' +
-              (row.status === 'ABSENT' ? ' selected' : '') + '>ABSENT</option>' +
-            '<option value="NON IDENTIFIÉ"' +
-              (row.status === 'NON IDENTIFIÉ' ? ' selected' : '') + '>NON IDENTIFIÉ</option>' +
-          '</select>' +
-        '</td>';
-      tbody.appendChild(tr);
-    });
-    document.getElementById('attendanceTableWrap').style.display = 'block';
-  }
-
-  // Called when a status dropdown in the attendance table changes
-  function updateAttendanceStatus(select) {
-    const idx       = parseInt(select.dataset.idx, 10);
-    const oldStatus = currentAttendance[idx].status;
-    const newStatus = select.value;
-    if (oldStatus !== newStatus) {
-      currentAttendance[idx].status    = newStatus;
-      currentAttendance[idx].corrected = true;
-      renderAttendanceTable();
-    }
-  }
-
-  // ─── Section 4 — Save Corrections (PUT /presences/{presenceId}) ─────────────
-  async function doSaveCorrections() {
-    const presenceId = document.getElementById('correctionPresenceId').value.trim();
-    if (!presenceId) {
-      return setResult('correctionResult', 'err',
-        '⚠️ Aucun presenceId disponible. Lancez d\'abord une prise de présence.');
-    }
-    if (!currentAttendance.length) {
-      return setResult('correctionResult', 'err',
-        '⚠️ Aucune donnée de présence en mémoire. Lancez d\'abord une prise de présence.');
-    }
-    const corrected = currentAttendance.filter(r => r.corrected);
-    if (!corrected.length) {
-      return setResult('correctionResult', 'info',
-        'ℹ️ Aucune modification détectée. Modifiez au moins un statut avant de valider.');
-    }
-    setBtn('saveCorrectionBtn', true, 'Enregistrement…');
-    setResult('correctionResult', 'info',
-      '⏳ Enregistrement des corrections (' + corrected.length + ' ligne(s) modifiée(s))…');
-    try {
-      const data = await apiRequest('PUT', '/presences/' + encodeURIComponent(presenceId), {
-        attendanceList: currentAttendance.map(r => ({
-          studentId:  r.studentId,
-          status:     r.status,
-          confidence: r.confidence,
-          corrected:  r.corrected,
-        })),
-      });
-      // Mark all as saved
-      currentAttendance.forEach(r => { r.corrected = false; });
-      renderAttendanceTable();
-      setResult('correctionResult', 'ok',
-        '✅ Corrections enregistrées avec succès !\n' +
-        corrected.length + ' ligne(s) mise(s) à jour.\n' +
-        (data.message ? '\nMessage : ' + data.message : '')
-      );
-    } catch (err) {
-      setResult('correctionResult', 'err', '❌ ' + err.message);
-    } finally {
-      setBtn('saveCorrectionBtn', false, 'Valider et enregistrer les corrections');
-    }
-  }
-
-  // ─── Section 5 — Get History (GET /presences) ───────────────────────────────
-  async function doGetHistory() {
-    const className = document.getElementById('historyClass').value.trim();
-    const dateFrom  = document.getElementById('historyDateFrom').value;
-    const dateTo    = document.getElementById('historyDateTo').value;
-    const studentId = document.getElementById('historyStudentId').value.trim();
-
-    setBtn('historyBtn', true, 'Chargement…');
-    setResult('historyResult', 'info', '⏳ Interrogation de l\'historique…');
-    document.getElementById('historyTableWrap').innerHTML =
-      '<p style="font-size:0.8rem;color:#64748b">Chargement…</p>';
-
-    try {
-      const params = new URLSearchParams();
-      if (className) params.set('className', className);
-      if (dateFrom)  params.set('dateFrom',  dateFrom);
-      if (dateTo)    params.set('dateTo',    dateTo);
-      if (studentId) params.set('studentId', studentId);
-      const qs   = params.toString();
-      const data = await apiRequest('GET', '/presences' + (qs ? '?' + qs : ''));
-      const records = Array.isArray(data) ? data : (data.presences || data.items || []);
-
-      if (!records.length) {
-        setResult('historyResult', 'info', 'ℹ️ Aucun enregistrement trouvé pour ces filtres.');
-        document.getElementById('historyTableWrap').innerHTML =
-          '<p style="font-size:0.8rem;color:#64748b">Aucun résultat.</p>';
-        return;
-      }
-      setResult('historyResult', 'ok', '✅ ' + records.length + ' fiche(s) trouvée(s).');
-
-      const table = document.createElement('table');
-      table.innerHTML =
-        '<thead><tr>' +
-          '<th>presenceId</th><th>Classe</th><th>Date</th>' +
-          '<th>Total</th><th>Présents</th><th>Absents</th><th>Non id.</th>' +
-        '</tr></thead>';
-      const tbody = document.createElement('tbody');
-      records.forEach(rec => {
-        const list    = rec.attendanceList || rec.presences || [];
-        const present = list.filter(r => r.status === 'PRÉSENT').length;
-        const absent  = list.filter(r => r.status === 'ABSENT').length;
-        const unid    = list.filter(r => r.status === 'NON IDENTIFIÉ').length;
-        const tr = document.createElement('tr');
-        tr.innerHTML =
-          '<td style="font-size:0.7rem;color:#94a3b8">' + escHtml(rec.presenceId || '—') + '</td>' +
-          '<td>' + escHtml(rec.className || '—') + '</td>' +
-          '<td>' + escHtml(rec.date      || '—') + '</td>' +
-          '<td>' + (list.length || rec.totalStudents || '—') + '</td>' +
-          '<td class="status-present">' + (present || rec.presentCount     || 0) + '</td>' +
-          '<td class="status-absent">'  + (absent  || rec.absentCount      || 0) + '</td>' +
-          '<td class="status-unid">'    + (unid    || rec.unidentifiedCount || 0) + '</td>';
-        tbody.appendChild(tr);
-      });
-      table.appendChild(tbody);
-      const wrap = document.getElementById('historyTableWrap');
-      wrap.innerHTML = '';
-      wrap.appendChild(table);
-    } catch (err) {
-      setResult('historyResult', 'err', '❌ ' + err.message);
-      document.getElementById('historyTableWrap').innerHTML =
-        '<p style="font-size:0.8rem;color:#fca5a5">Erreur de chargement.</p>';
-    } finally {
-      setBtn('historyBtn', false, 'Charger l\'historique');
-    }
-  }
-
-  // ─── Section 6 — Export CSV ─────────────────────────────────────────────────
-  function doExportCSV() {
-    if (!currentAttendance.length) {
-      return setResult('exportResult', 'err',
-        '⚠️ Aucune donnée de présence disponible. Lancez d\'abord une prise de présence.');
-    }
-    const className = document.getElementById('presenceClass').value.trim() || 'classe';
-    const date      = document.getElementById('presenceDate').value ||
-                      new Date().toISOString().split('T')[0];
-
-    const header = ['studentId', 'Nom', 'Prénom', 'Statut', 'Confiance (%)', 'Corrigé'];
-    const rows   = currentAttendance.map(r => [
-      r.studentId,
-      r.lastName,
-      r.firstName,
-      r.status,
-      r.confidence > 0 ? r.confidence.toFixed(1) : '0',
-      r.corrected ? 'oui' : 'non',
-    ]);
-
-    // BOM (\uFEFF) ensures Excel recognises UTF-8
-    const csvContent =
-      '\uFEFF' +
-      [header, ...rows]
-        .map(row => row.map(cell => '"' + String(cell).replace(/"/g, '""') + '"').join(','))
-        .join('\r\n');
-
-    const blob  = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url   = URL.createObjectURL(blob);
-    const link  = document.createElement('a');
-    link.href   = url;
-    link.download = 'presences_' + className + '_' + date + '.csv';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    setResult('exportResult', 'ok',
-      '✅ Export CSV généré : presences_' + className + '_' + date + '.csv\n' +
-      currentAttendance.length + ' ligne(s) exportée(s).'
-    );
-  }
-
-  // ─── Section 6 — Export PDF (via browser print dialog) ──────────────────────
-  function doExportPDF() {
-    if (!currentAttendance.length) {
-      return setResult('exportResult', 'err',
-        '⚠️ Aucune donnée de présence disponible. Lancez d\'abord une prise de présence.');
-    }
-    const className  = document.getElementById('presenceClass').value.trim() || 'Classe';
-    const date       = document.getElementById('presenceDate').value || '—';
-    const presenceId = currentPresenceId || '—';
-
-    document.getElementById('printTitle').textContent =
-      'Fiche de Présence — ' + className + ' — ' + date + ' (' + presenceId + ')';
-
-    document.getElementById('printHead').innerHTML =
-      '<tr><th>#</th><th>Nom</th><th>Prénom</th>' +
-      '<th>Statut</th><th>Confiance (%)</th><th>Corrigé</th></tr>';
-
-    const tbody = document.getElementById('printBody');
-    tbody.innerHTML = '';
-    currentAttendance.forEach((r, idx) => {
-      const statusClass =
-        r.status === 'PRÉSENT' ? 'status-present' :
-        r.status === 'ABSENT'  ? 'status-absent'  : 'status-unid';
-      const tr = document.createElement('tr');
-      tr.innerHTML =
-        '<td>' + (idx + 1) + '</td>' +
-        '<td>' + escHtml(r.lastName)  + '</td>' +
-        '<td>' + escHtml(r.firstName) + '</td>' +
-        '<td class="' + statusClass + '">' + escHtml(r.status) + '</td>' +
-        '<td>' + (r.confidence > 0 ? r.confidence.toFixed(1) + ' %' : '—') + '</td>' +
-        '<td>' + (r.corrected ? '✏️ oui' : 'non') + '</td>';
-      tbody.appendChild(tr);
-    });
-
-    window.print();
-
-    setResult('exportResult', 'ok',
-      '✅ Impression lancée.\n' +
-      'Utilisez "Enregistrer en PDF" dans la boîte de dialogue d\'impression.'
-    );
-  }
-</script>
+    <div style="height:3rem"></div>
+
+    <script>
+        // --- Configuration ---
+        const CFG = {
+            region: 'us-east-1',
+            userPoolId: 'us-east-1_SBY9LgqaI',
+            clientId: '11as6kakgkthibrv7rjvrsget2',
+            // Client secret -- required because the Cognito App Client is configured with a secret.
+            // Get it from AWS Console -> Cognito -> User Pools -> App clients -> Show client secret.
+            clientSecret: 'v5mp2ckt34g0e36b6op5aaq2enbql34d9k3g1ol4srfmck9ri40',
+            // Base URL of the API Gateway (prod stage)
+            // Format: https://XXXXXXXXXX.execute-api.us-east-1.amazonaws.com/prod
+            apiUrl: 'https://rue0oeqsh6.execute-api.us-east-1.amazonaws.com/prod',
+            // true  -> "Authorization: Bearer <jwt>"  (standard Cognito JWT Authorizer)
+            // false -> "Authorization: <jwt>"          (Lambda Authorizer raw token)
+            bearerPrefix: true,   // true = "Bearer <jwt>" expected by the Cognito JWT Authorizer
+        };
+
+        // Populate config banner
+        document.getElementById('cfgPoolId').textContent = CFG.userPoolId;
+        document.getElementById('cfgClientId').textContent = CFG.clientId;
+        document.getElementById('cfgRegion').textContent = CFG.region;
+        document.getElementById('cfgApiUrl').value =
+            CFG.apiUrl !== 'REMPLACEZ_PAR_VOTRE_API_GATEWAY_URL' ? CFG.apiUrl : '';
+
+        // Allow runtime override of API URL via config banner
+        function updateApiUrl(val) { CFG.apiUrl = val.trim().replace(/\/$/, ''); }
+
+        // Session state
+        const SESSION_KEY = 'cognitoTestIdToken';
+
+        // In-memory attendance state used by Sections 3, 4 and 6
+        let currentPresenceId = null;
+        let currentAttendance = []; // [{ studentId, firstName, lastName, status, confidence, corrected }]
+
+        // In-memory state for Cognito NEW_PASSWORD_REQUIRED challenge
+        let pendingChallengeSession = null;  // Session token returned by InitiateAuth
+        let pendingChallengeUser = null;  // USERNAME (email) for the challenge
+
+        // --- Cognito -- SECRET_HASH (HMAC-SHA256) ---
+        async function computeSecretHash(username) {
+            if (!CFG.clientSecret || CFG.clientSecret === 'REMPLACEZ_PAR_VOTRE_CLIENT_SECRET') {
+                throw new Error(
+                    'clientSecret not configured. Replace CFG.clientSecret in index.html with ' +
+                    'the value shown in AWS Console -> Cognito -> App clients -> Show client secret.'
+                );
+            }
+            const message = new TextEncoder().encode(username + CFG.clientId);
+            const keyMaterial = new TextEncoder().encode(CFG.clientSecret);
+            const key = await crypto.subtle.importKey(
+                'raw', keyMaterial, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+            );
+            const signature = await crypto.subtle.sign('HMAC', key, message);
+            return btoa(Array.from(new Uint8Array(signature), b => String.fromCharCode(b)).join(''));
+        }
+
+        const COGNITO_ENDPOINT = `https://cognito-idp.${CFG.region}.amazonaws.com/`;
+
+        // --- Core helpers ---
+
+        // Raw Cognito REST call
+        async function cognitoRequest(target, body) {
+            const response = await fetch(COGNITO_ENDPOINT, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-amz-json-1.1',
+                    'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}`,
+                },
+                body: JSON.stringify(body),
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                const msg = data.message || data.Message || data.__type || 'Unknown error';
+                throw new Error(`[${data.__type || response.status}] ${msg}`);
+            }
+            return data;
+        }
+
+        // Authenticated API Gateway call
+        async function apiRequest(method, path, body) {
+            const baseUrl = CFG.apiUrl;
+            if (!baseUrl || baseUrl === 'REMPLACEZ_PAR_VOTRE_API_GATEWAY_URL') {
+                throw new Error(
+                    'API Gateway URL not configured. Set CFG.apiUrl in index.html ' +
+                    'or enter the URL in the configuration field at the top of the page.'
+                );
+            }
+            const idToken = sessionStorage.getItem(SESSION_KEY);
+            if (!idToken) {
+                throw new Error(
+                    'Not authenticated. Please sign in (Section 1) before using this feature.'
+                );
+            }
+            // CFG.bearerPrefix = true  -> "Bearer <jwt>"  (standard JWT Authorizer)
+            // CFG.bearerPrefix = false -> "<jwt>"          (Lambda Authorizer / raw token)
+            const headers = {
+                'Content-Type': 'application/json',
+                'Authorization': (CFG.bearerPrefix !== false ? 'Bearer ' : '') + idToken,
+            };
+            const options = { method, headers };
+            if (body !== undefined && body !== null) {
+                options.body = JSON.stringify(body);
+            }
+            let response;
+            try {
+                response = await fetch(`${baseUrl}${path}`, options);
+            } catch (networkErr) {
+                // TypeError: Failed to fetch -- usually CORS or network unreachable
+                throw new Error(
+                    'Unable to reach API Gateway.\n' +
+                    '-> Likely cause: CORS not enabled on this endpoint in API Gateway.\n' +
+                    '-> AWS Console fix: Resources -> ' + path + ' -> Actions -> Enable CORS, then redeploy.\n' +
+                    '-> Network error: ' + networkErr.message
+                );
+            }
+
+            let data;
+            const ct = response.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+                data = await response.json();
+            } else {
+                const text = await response.text();
+                try { data = JSON.parse(text); } catch (_) { data = { message: text }; }
+            }
+
+            // -- Workaround: API Gateway without Lambda Proxy Integration ---
+            // The Lambda returns { statusCode, headers, body } but API Gateway does not
+            // unpack it -> we do it manually on the client side.
+            if (
+                data !== null && typeof data === 'object' &&
+                typeof data.statusCode === 'number' &&
+                (typeof data.body === 'string' || typeof data.body === 'object') &&
+                !response.headers.get('x-proxy-unpacked')   // avoid double unpacking
+            ) {
+                const innerStatus = data.statusCode;
+                let innerData;
+                try {
+                    innerData = typeof data.body === 'string' ? JSON.parse(data.body) : data.body;
+                } catch (_) {
+                    innerData = { message: String(data.body) };
+                }
+                if (innerStatus >= 400) {
+                    const msg = (typeof innerData === 'object' && innerData !== null)
+                        ? (innerData.message || innerData.error || JSON.stringify(innerData))
+                        : String(innerData);
+                    throw new Error(`[HTTP ${innerStatus}] ${msg} (via non-unpacked proxy)`);
+                }
+                // Nested success -> use innerData directly
+                return innerData;
+            }
+            // ---------------------------------------------------------------
+            if (!response.ok) {
+                const msg = (typeof data === 'object' && data !== null)
+                    ? (data.message || data.error || JSON.stringify(data))
+                    : String(data);
+                throw new Error(`[HTTP ${response.status}] ${msg}`);
+            }
+            return data;
+        }
+
+        // --- UI helpers ---
+        function setResult(id, type, msg) {
+            const el = document.getElementById(id);
+            el.className = 'result ' + type;
+            el.textContent = msg;
+        }
+
+        function setBtn(id, disabled, label) {
+            const btn = document.getElementById(id);
+            btn.disabled = disabled;
+            if (label) btn.textContent = label;
+        }
+
+        function decodeJwtPayload(token) {
+            try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); }
+            catch (_) { return {}; }
+        }
+
+        function showSession(idToken) {
+            const payload = decodeJwtPayload(idToken);
+            const tokenEl = document.getElementById('tokenDisplay');
+            tokenEl.textContent = idToken;
+            tokenEl.className = 'visible';
+            sessionStorage.setItem(SESSION_KEY, idToken);
+
+            const signOutBtn = document.getElementById('signOutBtn');
+            signOutBtn.style.display = 'block';
+            signOutBtn.textContent =
+                'Sign out (' + (payload.email || payload['cognito:username'] || '--') + ')';
+            return payload;
+        }
+
+        function clearSession() {
+            sessionStorage.removeItem(SESSION_KEY);
+            const tokenEl = document.getElementById('tokenDisplay');
+            tokenEl.textContent = '-- Signed out --';
+            tokenEl.className = '';
+            document.getElementById('signOutBtn').style.display = 'none';
+        }
+
+        // Read a File input as base64 string (without the data-URI prefix)
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.onerror = () => reject(new Error('Unable to read the image file.'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Show an image preview for a file input
+        function previewImage(inputId, previewId) {
+            const file = document.getElementById(inputId).files[0];
+            const img = document.getElementById(previewId);
+            if (!file) { img.style.display = 'none'; return; }
+            img.src = URL.createObjectURL(file);
+            img.style.display = 'block';
+        }
+
+        // HTML-escape to prevent XSS in dynamically-built table cells
+        function escHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // --- Section 1 -- Sign Up ---
+        async function doSignUp() {
+            const email = document.getElementById('signupEmail').value.trim();
+            const password = document.getElementById('signupPassword').value;
+            if (!email || !password) {
+                return setResult('signupResult', 'err', 'Please fill in the email and password.');
+            }
+            setBtn('signupBtn', true, 'Signing up...');
+            setResult('signupResult', 'info', 'Signing up...');
+            try {
+                const data = await cognitoRequest('SignUp', {
+                    ClientId: CFG.clientId,
+                    SecretHash: await computeSecretHash(email),
+                    Username: email,
+                    Password: password,
+                    UserAttributes: [{ Name: 'email', Value: email }],
+                });
+                document.getElementById('confirmEmail').value = email;
+                setResult('signupResult', 'ok',
+                    'Account created!\nUserSub: ' + data.UserSub +
+                    '\nConfirmation required: ' + data.UserConfirmed +
+                    '\n\nA verification code has been sent to ' + email + '.' +
+                    '\nFill in the "Confirmation" card above.'
+                );
+            } catch (err) {
+                setResult('signupResult', 'err', err.message);
+            } finally {
+                setBtn('signupBtn', false, 'Create account');
+            }
+        }
+
+        // --- Section 1 -- Confirm Sign Up ---
+        async function doConfirm() {
+            const email = document.getElementById('confirmEmail').value.trim();
+            const code = document.getElementById('confirmCode').value.trim();
+            if (!email || !code) {
+                return setResult('confirmResult', 'err', 'Please fill in the email and the code.');
+            }
+            setBtn('confirmBtn', true, 'Confirming...');
+            setResult('confirmResult', 'info', 'Confirming...');
+            try {
+                await cognitoRequest('ConfirmSignUp', {
+                    ClientId: CFG.clientId,
+                    SecretHash: await computeSecretHash(email),
+                    Username: email,
+                    ConfirmationCode: code,
+                });
+                document.getElementById('signinEmail').value = email;
+                setResult('confirmResult', 'ok', 'Account confirmed!\nYou can now sign in.');
+            } catch (err) {
+                setResult('confirmResult', 'err', err.message);
+            } finally {
+                setBtn('confirmBtn', false, 'Confirm account');
+            }
+        }
+
+        // --- Section 1 -- Resend Confirmation Code ---
+        async function doResend() {
+            const email = document.getElementById('resendEmail').value.trim();
+            if (!email) {
+                return setResult('resendResult', 'err', 'Please enter your email address.');
+            }
+            setBtn('resendBtn', true, 'Sending...');
+            setResult('resendResult', 'info', 'Sending...');
+            try {
+                await cognitoRequest('ResendConfirmationCode', {
+                    ClientId: CFG.clientId,
+                    SecretHash: await computeSecretHash(email),
+                    Username: email,
+                });
+                setResult('resendResult', 'ok', 'Confirmation code resent to ' + email);
+            } catch (err) {
+                setResult('resendResult', 'err', err.message);
+            } finally {
+                setBtn('resendBtn', false, 'Resend code');
+            }
+        }
+
+        // --- Section 1 -- Sign In (USER_PASSWORD_AUTH) ---
+        async function doSignIn() {
+            const email = document.getElementById('signinEmail').value.trim();
+            const password = document.getElementById('signinPassword').value;
+            if (!email || !password) {
+                return setResult('signinResult', 'err', 'Please fill in the email and password.');
+            }
+            setBtn('signinBtn', true, 'Signing in...');
+            setResult('signinResult', 'info', 'Signing in...');
+            try {
+                const data = await cognitoRequest('InitiateAuth', {
+                    AuthFlow: 'USER_PASSWORD_AUTH',
+                    ClientId: CFG.clientId,
+                    AuthParameters: {
+                        USERNAME: email,
+                        PASSWORD: password,
+                        SECRET_HASH: await computeSecretHash(email),
+                    },
+                });
+                if (data.ChallengeName === 'NEW_PASSWORD_REQUIRED') {
+                    pendingChallengeSession = data.Session;
+                    pendingChallengeUser = email;
+                    document.getElementById('newPasswordSection').style.display = '';
+                    document.getElementById('newPassword').value = '';
+                    document.getElementById('newPasswordConfirm').value = '';
+                    setResult('signinResult', 'info',
+                        'New password required.\n' +
+                        'Please fill in the form below to set your permanent password.'
+                    );
+                    document.getElementById('newPassword').focus();
+                    return;
+                }
+                if (data.ChallengeName) {
+                    setResult('signinResult', 'info',
+                        'Cognito challenge required: ' + data.ChallengeName + '\n' +
+                        JSON.stringify(data.ChallengeParameters, null, 2)
+                    );
+                    return;
+                }
+                const idToken = data.AuthenticationResult.IdToken;
+                const accessToken = data.AuthenticationResult.AccessToken;
+                const expiresIn = data.AuthenticationResult.ExpiresIn;
+                const payload = showSession(idToken);
+                setResult('signinResult', 'ok',
+                    'Signed in!\n' +
+                    'User: ' + (payload.email || email) + '\n' +
+                    'Sub (userId): ' + (payload.sub || '--') + '\n' +
+                    'Expires in: ' + expiresIn + ' s (' +
+                    new Date(Date.now() + expiresIn * 1000).toLocaleTimeString() + ')\n\n' +
+                    'AccessToken (start):\n' + accessToken.substring(0, 60) + '...'
+                );
+            } catch (err) {
+                setResult('signinResult', 'err', err.message);
+            } finally {
+                setBtn('signinBtn', false, 'Sign in');
+            }
+        }
+
+        // --- Section 1 -- Sign Out ---
+        function doSignOut() {
+            clearSession();
+            pendingChallengeSession = null;
+            pendingChallengeUser = null;
+            document.getElementById('newPasswordSection').style.display = 'none';
+            setResult('signinResult', 'info', 'Local session cleared. Token revoked client-side.');
+        }
+
+        // --- Section 1 -- Respond to NEW_PASSWORD_REQUIRED challenge ---
+        async function doRespondToNewPassword() {
+            const newPassword = document.getElementById('newPassword').value;
+            const confirmPassword = document.getElementById('newPasswordConfirm').value;
+
+            if (!newPassword || !confirmPassword) {
+                return setResult('newPasswordResult', 'err', 'Please fill in both password fields.');
+            }
+            if (newPassword !== confirmPassword) {
+                return setResult('newPasswordResult', 'err', 'Passwords do not match.');
+            }
+            if (!pendingChallengeSession || !pendingChallengeUser) {
+                return setResult('newPasswordResult', 'err', 'No active challenge. Please sign in again.');
+            }
+
+            setBtn('newPasswordBtn', true, 'Updating...');
+            setResult('newPasswordResult', 'info', 'Updating password...');
+            try {
+                const data = await cognitoRequest('RespondToAuthChallenge', {
+                    ChallengeName: 'NEW_PASSWORD_REQUIRED',
+                    ClientId: CFG.clientId,
+                    Session: pendingChallengeSession,
+                    ChallengeResponses: {
+                        USERNAME: pendingChallengeUser,
+                        NEW_PASSWORD: newPassword,
+                        SECRET_HASH: await computeSecretHash(pendingChallengeUser),
+                    },
+                });
+
+                // Clear pending challenge state
+                const completedUser = pendingChallengeUser;
+                pendingChallengeSession = null;
+                pendingChallengeUser = null;
+                document.getElementById('newPasswordSection').style.display = 'none';
+
+                const idToken = data.AuthenticationResult.IdToken;
+                const accessToken = data.AuthenticationResult.AccessToken;
+                const expiresIn = data.AuthenticationResult.ExpiresIn;
+                const payload = showSession(idToken);
+                setResult('newPasswordResult', 'ok',
+                    'Password updated and signed in!\n' +
+                    'User: ' + (payload.email || completedUser) + '\n' +
+                    'Sub (userId): ' + (payload.sub || '--') + '\n' +
+                    'Expires in: ' + expiresIn + ' s (' +
+                    new Date(Date.now() + expiresIn * 1000).toLocaleTimeString() + ')\n\n' +
+                    'AccessToken (start):\n' + accessToken.substring(0, 60) + '...'
+                );
+                setResult('signinResult', 'ok', 'Signed in via new password.');
+            } catch (err) {
+                setResult('newPasswordResult', 'err', err.message);
+            } finally {
+                setBtn('newPasswordBtn', false, 'Set password');
+            }
+        }
+
+        // --- Restore session on page load ---
+        window.addEventListener('DOMContentLoaded', () => {
+            // Set today's date as default for the attendance form
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('presenceDate').value = today;
+
+            const saved = sessionStorage.getItem(SESSION_KEY);
+            if (!saved) return;
+            const payload = decodeJwtPayload(saved);
+            const now = Math.floor(Date.now() / 1000);
+            if (payload.exp && payload.exp < now) {
+                sessionStorage.removeItem(SESSION_KEY);
+                return;
+            }
+            showSession(saved);
+            setResult('signinResult', 'ok',
+                'Session restored from local cache\n' +
+                'User: ' + (payload.email || '--') + '\n' +
+                'Expires: ' + new Date((payload.exp || 0) * 1000).toLocaleString()
+            );
+        });
+
+        // --- Section 2 -- Add Student (POST /students/index) ---
+        async function doAddStudent() {
+            const firstName = document.getElementById('studentFirstName').value.trim();
+            const lastName = document.getElementById('studentLastName').value.trim();
+            const className = document.getElementById('studentClass').value.trim();
+            const fileInput = document.getElementById('studentPhoto');
+
+            if (!firstName || !lastName || !className) {
+                return setResult('addStudentResult', 'err',
+                    'Please fill in the first name, last name, and class.');
+            }
+            if (!fileInput.files.length) {
+                return setResult('addStudentResult', 'err',
+                    'Please select a profile photo.');
+            }
+            setBtn('addStudentBtn', true, 'Saving...');
+            setResult('addStudentResult', 'info',
+                'Uploading photo and indexing face...');
+            try {
+                const imageBase64 = await fileToBase64(fileInput.files[0]);
+                const data = await apiRequest('POST', '/students/index', {
+                    firstName, lastName, className, imageBase64,
+                });
+                setResult('addStudentResult', 'ok',
+                    'Student saved successfully!\n' +
+                    'studentId : ' + (data.studentId || data.student_id || data.id || '--') + '\n' +
+                    'faceId    : ' + (data.faceId || data.face_id || data.rekognitionId || '--') + '\n' +
+                    (data.message ? '\n' + data.message : '') +
+                    '\n\nRaw response:\n' + JSON.stringify(data, null, 2)
+                );
+                // Pre-fill the list class field
+                document.getElementById('listStudentsClass').value = className;
+            } catch (err) {
+                setResult('addStudentResult', 'err', err.message);
+            } finally {
+                setBtn('addStudentBtn', false, 'Save student');
+            }
+        }
+
+        // --- Section 2 -- List Students (GET /students) ---
+        async function doListStudents() {
+            const className = document.getElementById('listStudentsClass').value.trim();
+            setBtn('listStudentsBtn', true, 'Loading...');
+            setResult('listStudentsResult', 'info', 'Loading student list...');
+            try {
+                const path = className
+                    ? '/students?className=' + encodeURIComponent(className)
+                    : '/students';
+                const data = await apiRequest('GET', path);
+                const students = Array.isArray(data) ? data : (data.students || data.items || []);
+
+                if (!students.length) {
+                    setResult('listStudentsResult', 'info',
+                        'No students found' +
+                        (className ? ' for class ' + className : '') + '.'
+                    );
+                    document.getElementById('studentsTableWrap').style.display = 'none';
+                    return;
+                }
+                setResult('listStudentsResult', 'ok',
+                    students.length + ' student(s) found' +
+                    (className ? ' in class ' + className : '') + '.'
+                );
+
+                const tbody = document.getElementById('studentsTableBody');
+                tbody.innerHTML = '';
+                students.forEach(s => {
+                    const sid = escHtml(s.studentId || '');
+                    const name = escHtml((s.firstName || '') + ' ' + (s.lastName || ''));
+                    const tr = document.createElement('tr');
+                    tr.innerHTML =
+                        '<td>' + escHtml(s.lastName || '--') + '</td>' +
+                        '<td>' + escHtml(s.firstName || '--') + '</td>' +
+                        '<td>' + escHtml(s.className || '--') + '</td>' +
+                        '<td style="font-size:0.7rem;color:#64748b">' + sid + '</td>' +
+                        '<td>' +
+                        '<button class="danger"' +
+                        ' style="margin:0;padding:0.3rem 0.6rem;font-size:0.75rem;width:auto"' +
+                        ' onclick="doDeleteStudent(\'' + sid + '\',\'' + name + '\')">' +
+                        'Delete</button>' +
+                        '</td>';
+                    tbody.appendChild(tr);
+                });
+                document.getElementById('studentsTableWrap').style.display = 'block';
+            } catch (err) {
+                setResult('listStudentsResult', 'err', err.message);
+            } finally {
+                setBtn('listStudentsBtn', false, 'Load list');
+            }
+        }
+
+        // --- Section 2 -- Delete Student (DELETE /students/{studentId}) ---
+        async function doDeleteStudent(studentId, name) {
+            if (!confirm('Confirm deletion of student "' + name +
+                '"?\n\nThis action is irreversible.')) return;
+            try {
+                await apiRequest('DELETE', '/students/' + encodeURIComponent(studentId));
+                setResult('listStudentsResult', 'ok',
+                    'Student "' + name + '" deleted successfully.');
+                doListStudents();
+            } catch (err) {
+                setResult('listStudentsResult', 'err', 'Unable to delete: ' + err.message);
+            }
+        }
+
+        // --- Section 3 -- Take Attendance (POST /presences) ---
+        async function doTakeAttendance() {
+            const className = document.getElementById('presenceClass').value.trim();
+            const date = document.getElementById('presenceDate').value;
+            const fileInput = document.getElementById('classPhoto');
+
+            if (!className) {
+                return setResult('takeAttendanceResult', 'err',
+                    'Please enter the class name.');
+            }
+            if (!date) {
+                return setResult('takeAttendanceResult', 'err',
+                    'Please select the session date.');
+            }
+            if (!fileInput.files.length) {
+                return setResult('takeAttendanceResult', 'err',
+                    'Please select the class photo.');
+            }
+
+            setBtn('takeAttendanceBtn', true, 'Recognizing...');
+            setResult('takeAttendanceResult', 'info',
+                'Uploading photo and running face recognition...\n' +
+                'This may take up to 30 seconds.');
+            document.getElementById('presenceStats').style.display = 'none';
+            document.getElementById('attendanceTableWrap').style.display = 'none';
+
+            try {
+                const imageBase64 = await fileToBase64(fileInput.files[0]);
+                const data = await apiRequest('POST', '/presences/search', {
+                    imageBase64, className, date,
+                });
+
+                currentPresenceId = data.presenceId || null;
+                const presences = data.presences || data.attendanceList || [];
+
+                currentAttendance = presences.map(p => ({
+                    studentId: p.studentId || '--',
+                    firstName: p.firstName || '?',
+                    lastName: p.lastName || '?',
+                    status: p.status || 'ABSENT',
+                    confidence: p.confidence || 0,
+                    corrected: false,
+                }));
+
+                const total = data.totalStudents || presences.length;
+                const present = data.presentCount      || presences.filter(p => p.status === 'PRÉSENT').length;
+                const absent  = data.absentCount       || presences.filter(p => p.status === 'ABSENT').length;
+                const unid    = data.unidentifiedCount || presences.filter(p => p.status === 'NON IDENTIFIÉ').length;
+
+                document.getElementById('statTotal').textContent = total;
+                document.getElementById('statPresent').textContent = present;
+                document.getElementById('statAbsent').textContent = absent;
+                document.getElementById('statUnid').textContent = unid;
+                document.getElementById('presenceStats').style.display = 'flex';
+
+                renderAttendanceTable();
+
+                if (currentPresenceId) {
+                    document.getElementById('correctionPresenceId').value = currentPresenceId;
+                    setBtn('saveCorrectionBtn', false, 'Save corrections');
+                }
+
+                setResult('takeAttendanceResult', 'ok',
+                    'Recognition complete!\n' +
+                    'presenceId     : ' + (currentPresenceId || '--') + '\n' +
+                    'Class          : ' + className + '\n' +
+                    'Date           : ' + date + '\n' +
+                    'Total          : ' + total + ' students\n' +
+                    'Present        : ' + present + '\n' +
+                    'Absent         : ' + absent + '\n' +
+                    'Unidentified   : ' + unid
+                );
+            } catch (err) {
+                setResult('takeAttendanceResult', 'err', err.message);
+            } finally {
+                setBtn('takeAttendanceBtn', false, 'Run face recognition');
+            }
+        }
+
+        // Build (or rebuild) the editable attendance table from currentAttendance
+        function renderAttendanceTable() {
+            const tbody = document.getElementById('attendanceTableBody');
+            tbody.innerHTML = '';
+            currentAttendance.forEach((row, idx) => {
+                const statusClass =
+                    row.status === 'PRÉSENT'       ? 'status-present' :
+                    row.status === 'ABSENT'         ? 'status-absent'  :
+                    row.status === 'NON IDENTIFIÉ' ? 'status-unid'    : '';
+                const tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td>' + escHtml(row.lastName) + '</td>' +
+                    '<td>' + escHtml(row.firstName) + '</td>' +
+                    '<td class="' + statusClass + '">' +
+                    escHtml(row.status) + (row.corrected ? ' ✏️' : '') +
+                    '</td>' +
+                    '<td>' + (row.confidence > 0 ? row.confidence.toFixed(1) + ' %' : '--') + '</td>' +
+                    '<td>' +
+                    '<select class="status-select" data-idx="' + idx + '"' +
+                    ' onchange="updateAttendanceStatus(this)">' +
+                    '<option value="PRÉSENT"'       + (row.status === 'PRÉSENT'       ? ' selected' : '') + '>PRÉSENT</option>' +
+                    '<option value="ABSENT"'         + (row.status === 'ABSENT'         ? ' selected' : '') + '>ABSENT</option>' +
+                    '<option value="NON IDENTIFIÉ"' + (row.status === 'NON IDENTIFIÉ' ? ' selected' : '') + '>NON IDENTIFIÉ</option>' +
+                    '</select>' +
+                    '</td>';
+                tbody.appendChild(tr);
+            });
+            document.getElementById('attendanceTableWrap').style.display = 'block';
+        }
+
+        // Called when a status dropdown in the attendance table changes
+        function updateAttendanceStatus(select) {
+            const idx = parseInt(select.dataset.idx, 10);
+            const oldStatus = currentAttendance[idx].status;
+            const newStatus = select.value;
+            if (oldStatus !== newStatus) {
+                currentAttendance[idx].status = newStatus;
+                currentAttendance[idx].corrected = true;
+                renderAttendanceTable();
+            }
+        }
+
+        // --- Section 4 -- Save Corrections (PUT /presences/{presenceId}) ---
+        async function doSaveCorrections() {
+            const presenceId = document.getElementById('correctionPresenceId').value.trim();
+            if (!presenceId) {
+                return setResult('correctionResult', 'err',
+                    'No presenceId available. Run attendance first.');
+            }
+            if (!currentAttendance.length) {
+                return setResult('correctionResult', 'err',
+                    'No attendance data in memory. Run attendance first.');
+            }
+            const corrected = currentAttendance.filter(r => r.corrected);
+            if (!corrected.length) {
+                return setResult('correctionResult', 'info',
+                    'No changes detected. Modify at least one status before saving.');
+            }
+            setBtn('saveCorrectionBtn', true, 'Saving...');
+            setResult('correctionResult', 'info',
+                'Saving corrections (' + corrected.length + ' row(s) changed)...');
+            try {
+                // PATCH + format {corrections:[{studentId,newStatus}]} attendu par la Lambda
+                const correctedItems = currentAttendance
+                    .filter(r => r.corrected)
+                    .map(r => ({ studentId: r.studentId, newStatus: r.status }));
+                const data = await apiRequest('PATCH', '/presences/' + encodeURIComponent(presenceId), {
+                    corrections: correctedItems,
+                });
+                // Mark all as saved
+                currentAttendance.forEach(r => { r.corrected = false; });
+                renderAttendanceTable();
+                setResult('correctionResult', 'ok',
+                    'Corrections saved successfully!\n' +
+                    corrected.length + ' row(s) updated.\n' +
+                    (data.message ? '\nMessage: ' + data.message : '')
+                );
+            } catch (err) {
+                setResult('correctionResult', 'err', err.message);
+            } finally {
+                setBtn('saveCorrectionBtn', false, 'Save corrections');
+            }
+        }
+
+        // --- Section 5 -- Get History (GET /presences) ---
+        async function doGetHistory() {
+            const className = document.getElementById('historyClass').value.trim();
+            const dateFrom = document.getElementById('historyDateFrom').value;
+            const dateTo = document.getElementById('historyDateTo').value;
+            const studentId = document.getElementById('historyStudentId').value.trim();
+
+            setBtn('historyBtn', true, 'Loading...');
+            setResult('historyResult', 'info', 'Querying history...');
+            document.getElementById('historyTableWrap').innerHTML =
+                '<p style="font-size:0.8rem;color:#64748b">Loading...</p>';
+
+            try {
+                const params = new URLSearchParams();
+                if (className) params.set('className', className);
+                if (dateFrom) params.set('dateFrom', dateFrom);
+                if (dateTo) params.set('dateTo', dateTo);
+                if (studentId) params.set('studentId', studentId);
+                const qs = params.toString();
+                const data = await apiRequest('GET', '/presences' + (qs ? '?' + qs : ''));
+                const records = Array.isArray(data) ? data : (data.presences || data.items || []);
+
+                if (!records.length) {
+                    setResult('historyResult', 'info', 'No records found for these filters.');
+                    document.getElementById('historyTableWrap').innerHTML =
+                        '<p style="font-size:0.8rem;color:#64748b">No results.</p>';
+                    return;
+                }
+                setResult('historyResult', 'ok', records.length + ' record(s) found.');
+
+                const table = document.createElement('table');
+                table.innerHTML =
+                    '<thead><tr>' +
+                    '<th>presenceId</th><th>Class</th><th>Date</th>' +
+                    '<th>Total</th><th>Present</th><th>Absent</th><th>Unid.</th>' +
+                    '</tr></thead>';
+                const tbody = document.createElement('tbody');
+                records.forEach(rec => {
+                    const list = rec.attendanceList || rec.presences || [];
+                    const present = list.filter(r => r.status === 'PRESENT').length;
+                    const absent = list.filter(r => r.status === 'ABSENT').length;
+                    const unid = list.filter(r => r.status === 'UNIDENTIFIED').length;
+                    const tr = document.createElement('tr');
+                    tr.innerHTML =
+                        '<td style="font-size:0.7rem;color:#94a3b8">' + escHtml(rec.presenceId || '--') + '</td>' +
+                        '<td>' + escHtml(rec.className || '--') + '</td>' +
+                        '<td>' + escHtml(rec.date || '--') + '</td>' +
+                        '<td>' + (list.length || rec.totalStudents || '--') + '</td>' +
+                        '<td class="status-present">' + (present || rec.presentCount || 0) + '</td>' +
+                        '<td class="status-absent">' + (absent || rec.absentCount || 0) + '</td>' +
+                        '<td class="status-unid">' + (unid || rec.unidentifiedCount || 0) + '</td>';
+                    tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                const wrap = document.getElementById('historyTableWrap');
+                wrap.innerHTML = '';
+                wrap.appendChild(table);
+            } catch (err) {
+                setResult('historyResult', 'err', err.message);
+                document.getElementById('historyTableWrap').innerHTML =
+                    '<p style="font-size:0.8rem;color:#fca5a5">Loading error.</p>';
+            } finally {
+                setBtn('historyBtn', false, 'Load history');
+            }
+        }
+
+        // --- Section 6 -- Export CSV ---
+        function doExportCSV() {
+            if (!currentAttendance.length) {
+                return setResult('exportResult', 'err',
+                    'No attendance data available. Run attendance first.');
+            }
+            const className = document.getElementById('presenceClass').value.trim() || 'class';
+            const date = document.getElementById('presenceDate').value ||
+                new Date().toISOString().split('T')[0];
+
+            const header = ['studentId', 'Last name', 'First name', 'Status', 'Confidence (%)', 'Corrected'];
+            const rows = currentAttendance.map(r => [
+                r.studentId,
+                r.lastName,
+                r.firstName,
+                r.status,
+                r.confidence > 0 ? r.confidence.toFixed(1) : '0',
+                r.corrected ? 'yes' : 'no',
+            ]);
+
+            // BOM (\uFEFF) ensures Excel recognises UTF-8
+            const csvContent =
+                '\uFEFF' +
+                [header, ...rows]
+                    .map(row => row.map(cell => '"' + String(cell).replace(/"/g, '""') + '"').join(','))
+                    .join('\r\n');
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'presences_' + className + '_' + date + '.csv';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            setResult('exportResult', 'ok',
+                'CSV export generated: presences_' + className + '_' + date + '.csv\n' +
+                currentAttendance.length + ' row(s) exported.'
+            );
+        }
+
+        // --- Section 6 -- Export PDF (via browser print dialog) ---
+        function doExportPDF() {
+            if (!currentAttendance.length) {
+                return setResult('exportResult', 'err',
+                    'No attendance data available. Run attendance first.');
+            }
+            const className = document.getElementById('presenceClass').value.trim() || 'Class';
+            const date = document.getElementById('presenceDate').value || '--';
+            const presenceId = currentPresenceId || '--';
+
+            document.getElementById('printTitle').textContent =
+                'Attendance Sheet -- ' + className + ' -- ' + date + ' (' + presenceId + ')';
+
+            document.getElementById('printHead').innerHTML =
+                '<tr><th>#</th><th>Last name</th><th>First name</th>' +
+                '<th>Status</th><th>Confidence (%)</th><th>Corrected</th></tr>';
+
+            const tbody = document.getElementById('printBody');
+            tbody.innerHTML = '';
+            currentAttendance.forEach((r, idx) => {
+                const statusClass =
+                    r.status === 'PRESENT' ? 'status-present' :
+                        r.status === 'ABSENT' ? 'status-absent' : 'status-unid';
+                const tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' + (idx + 1) + '</td>' +
+                    '<td>' + escHtml(r.lastName) + '</td>' +
+                    '<td>' + escHtml(r.firstName) + '</td>' +
+                    '<td class="' + statusClass + '">' + escHtml(r.status) + '</td>' +
+                    '<td>' + (r.confidence > 0 ? r.confidence.toFixed(1) + ' %' : '--') + '</td>' +
+                    '<td>' + (r.corrected ? 'yes (edited)' : 'no') + '</td>';
+                tbody.appendChild(tr);
+            });
+
+            window.print();
+
+            setResult('exportResult', 'ok',
+                'Print dialog launched.\n' +
+                'Use "Save as PDF" in the print dialog.'
+            );
+        }
+    </script>
 </body>
+
 </html>
