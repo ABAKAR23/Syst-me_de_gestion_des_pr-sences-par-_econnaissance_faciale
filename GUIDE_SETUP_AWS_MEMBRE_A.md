@@ -794,7 +794,113 @@ def _response(status_code, body):
     }
 ```
 
-### 7.4 Configurer les variables d'environnement Lambda
+### 7.4 Fonction `GetPresences` — Consultation de l'historique (UC-05)
+
+Cette fonction permet de consulter l'historique des présences stocké dans la table DynamoDB `presences`, avec des filtres optionnels par classe, par période ou par identifiant de session.
+
+**Créer la fonction :**
+
+1. Répétez les étapes 1–5 de la section 7.1 avec :
+   - **Function name** : `GetPresences`
+   - Même rôle IAM : `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard)
+2. Collez le code suivant et cliquez sur **Deploy** :
+
+```python
+import json
+import boto3
+from boto3.dynamodb.conditions import Attr
+
+dynamodb = boto3.resource('dynamodb', region_name='us-east-1')
+
+TABLE_PRESENCES = dynamodb.Table('presences')
+TABLE_STUDENTS = dynamodb.Table('students')
+
+
+def lambda_handler(event, context):
+    """
+    Consultation de l'historique des présences (UC-05).
+    Méthodes HTTP supportées :
+      GET /presences                          → liste toutes les sessions
+      GET /presences/{presenceId}             → détail d'une session
+      GET /presences?className=Terminale-A    → filtre par classe
+      GET /presences?startDate=2026-03-01&endDate=2026-03-31  → filtre par période
+      GET /presences?studentId=<uuid>         → sessions où l'étudiant est présent
+    """
+    path_params = event.get('pathParameters') or {}
+    query_params = event.get('queryStringParameters') or {}
+
+    try:
+        presence_id = path_params.get('presenceId')
+
+        if presence_id:
+            # Récupérer une session de présence par son ID
+            response = TABLE_PRESENCES.get_item(Key={'presenceId': presence_id})
+            item = response.get('Item')
+            if not item:
+                return _response(404, {'error': 'Session de présence non trouvée.'})
+            return _response(200, item)
+
+        # Construire les filtres pour le scan DynamoDB
+        filter_expr = None
+        class_name = query_params.get('className')
+        start_date = query_params.get('startDate')
+        end_date = query_params.get('endDate')
+        student_id = query_params.get('studentId')
+
+        if class_name:
+            filter_expr = _and(filter_expr, Attr('className').eq(class_name))
+
+        if start_date:
+            filter_expr = _and(filter_expr, Attr('date').gte(start_date))
+
+        if end_date:
+            filter_expr = _and(filter_expr, Attr('date').lte(end_date))
+
+        # Lancer le scan avec ou sans filtre
+        if filter_expr is not None:
+            response = TABLE_PRESENCES.scan(FilterExpression=filter_expr)
+        else:
+            response = TABLE_PRESENCES.scan()
+
+        items = response.get('Items', [])
+
+        # Filtre supplémentaire côté Python pour recherche par étudiant
+        if student_id:
+            items = [
+                item for item in items
+                if any(
+                    entry.get('studentId') == student_id and entry.get('status') == 'PRÉSENT'
+                    for entry in item.get('attendanceList', [])
+                )
+            ]
+
+        # Trier les résultats par date décroissante
+        items.sort(key=lambda x: x.get('date', ''), reverse=True)
+
+        return _response(200, {'presences': items, 'count': len(items)})
+
+    except Exception as e:
+        return _response(500, {'error': str(e)})
+
+
+def _and(existing, new_condition):
+    """Combine deux conditions DynamoDB avec un opérateur AND."""
+    if existing is None:
+        return new_condition
+    return existing & new_condition
+
+
+def _response(status_code, body):
+    return {
+        'statusCode': status_code,
+        'headers': {'Access-Control-Allow-Origin': '*'},
+        'body': json.dumps(body, default=str)
+    }
+```
+
+---
+
+### 7.5 Configurer les variables d'environnement Lambda
 
 Pour chaque fonction Lambda, définissez des variables d'environnement afin d'éviter les valeurs codées en dur :
 
@@ -808,7 +914,7 @@ Pour chaque fonction Lambda, définissez des variables d'environnement afin d'é
 
 > 💡 Mettez à jour le code Lambda pour lire ces variables via `os.environ['BUCKET_NAME']` au lieu des valeurs codées en dur.
 
-### 7.5 Configurer le timeout Lambda
+### 7.6 Configurer le timeout Lambda
 
 Les appels à Rekognition peuvent prendre plusieurs secondes. Augmentez le timeout :
 
@@ -896,6 +1002,20 @@ API Gateway expose les fonctions Lambda en tant qu'**endpoints HTTP** accessible
 3. **Lambda function** : `SearchFacesByImage`
 4. Cliquez sur **Save**.
 
+**Route GET /presences (GetPresences — liste et filtres UC-05)**
+
+1. Sur la ressource `/presences` (créée précédemment), créez une méthode **GET**.
+2. **Integration type** : Lambda Function
+3. **Lambda function** : `GetPresences`
+4. Cliquez sur **Save**.
+
+**Route GET /presences/{presenceId} (GetPresences — détail d'une session)**
+
+1. Sur `/presences`, créez une ressource `{presenceId}`.
+2. Sur `{presenceId}`, créez une méthode **GET**.
+3. **Lambda function** : `GetPresences`
+4. Cliquez sur **Save**.
+
 **Route GET /students (ManageStudents — liste)**
 
 1. Sur la ressource `/students`, créez une méthode **GET**.
@@ -942,6 +1062,7 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] Fonction Lambda `IndexFaces` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `SearchFacesByImage` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `ManageStudents` déployée (Python 3.12, timeout 30s)
+- [ ] Fonction Lambda `GetPresences` déployée (Python 3.12, timeout 30s)
 - [ ] User Pool Cognito `presences-faciales-userpool` créé
 - [ ] App Client Cognito configuré
 - [ ] API Gateway `presences-faciales-api` déployée en stage `prod`
@@ -953,6 +1074,7 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] **Test S3** : vérifier que la photo est bien uploadée dans `photos-etudiants/`
 - [ ] **Test Rekognition** : vérifier avec `aws rekognition list-faces --collection-id etudiants-collection` que le visage est indexé
 - [ ] **Test SearchFacesByImage** : tester la prise de présence avec une photo de test (l'étudiant reconnu doit apparaître avec le statut `PRÉSENT` dans `attendanceList`)
+- [ ] **Test GetPresences** : envoyer une requête GET vers `<Invoke URL>/presences` et vérifier que les sessions de présence sont retournées ; tester les filtres `?className=`, `?startDate=`, `?endDate=` et `?studentId=`
 - [ ] **Test API Gateway** : envoyer une requête GET vers `<Invoke URL>/students` et vérifier la réponse
 
 ### Informations à partager avec l'équipe
@@ -977,6 +1099,7 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 | Lambda 1 | `IndexFaces` |
 | Lambda 2 | `SearchFacesByImage` |
 | Lambda 3 | `ManageStudents` |
+| Lambda 4 | `GetPresences` |
 | User Pool Cognito | `presences-faciales-userpool` |
 | App Client Cognito | `presences-faciales-app` |
 | API Gateway | `presences-faciales-api` |

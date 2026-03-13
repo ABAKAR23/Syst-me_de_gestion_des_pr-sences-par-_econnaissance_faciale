@@ -38,6 +38,7 @@ Ce document décrit en détail le flux de fonctionnement principal du système, 
 | Lambda 1 | `IndexFaces` |
 | Lambda 2 | `SearchFacesByImage` |
 | Lambda 3 | `ManageStudents` |
+| Lambda 4 | `GetPresences` |
 | User Pool Cognito | `presences-faciales-userpool` |
 | API Gateway | `presences-faciales-api` (stage : `prod`) |
 
@@ -316,9 +317,18 @@ DELETE /students/{studentId}          → Supprime un étudiant :
    ├─ Par étudiant (toutes les séances d'un étudiant donné)
    ├─ Par classe   (toutes les séances d'une classe)
    └─ Par période  (plage de dates)
-3. Le front-end envoie une requête GET à API Gateway.
-4. Lambda interroge DynamoDB (table : presences) avec les filtres fournis.
-5. Les résultats sont retournés et affichés dans un tableau récapitulatif.
+3. Le front-end envoie une requête GET à API Gateway :
+   GET /presences?className=Terminale-A&startDate=2026-03-01&endDate=2026-03-31
+   GET /presences?studentId=<uuid>
+   GET /presences/{presenceId}
+4. La fonction Lambda `GetPresences` (Python 3.12, timeout 30 s) est déclenchée.
+   Elle scanne la table DynamoDB `presences` avec les filtres fournis :
+   ├─ Filtre par className   : Attr('className').eq(className)
+   ├─ Filtre par startDate   : Attr('date').gte(startDate)
+   ├─ Filtre par endDate     : Attr('date').lte(endDate)
+   └─ Filtre par studentId   : appliqué en Python sur attendanceList (status = PRÉSENT)
+5. Les résultats sont triés par date décroissante et retournés au front-end.
+6. Les résultats sont affichés dans un tableau récapitulatif.
 ```
 
 ---
@@ -462,6 +472,8 @@ La liste de présence est stockée dans l'attribut `attendanceList` (List Dynamo
 |---|---|---|---|
 | `POST` | `/students/index` | `IndexFaces` | Inscrire et indexer un étudiant |
 | `POST` | `/presences` | `SearchFacesByImage` | Lancer une prise de présence |
+| `GET` | `/presences` | `GetPresences` | Lister l'historique des présences (filtres `?className=`, `?startDate=`, `?endDate=`, `?studentId=`) |
+| `GET` | `/presences/{presenceId}` | `GetPresences` | Détail d'une session de présence |
 | `GET` | `/students` | `ManageStudents` | Lister les étudiants (filtre `?className=`) |
 | `GET` | `/students/{studentId}` | `ManageStudents` | Détail d'un étudiant |
 | `DELETE` | `/students/{studentId}` | `ManageStudents` | Supprimer un étudiant |
