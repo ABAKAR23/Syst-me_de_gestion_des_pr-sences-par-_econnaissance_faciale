@@ -38,6 +38,8 @@ Ce document décrit en détail le flux de fonctionnement principal du système, 
 | Lambda 1 | `IndexFaces` |
 | Lambda 2 | `SearchFacesByImage` |
 | Lambda 3 | `ManageStudents` |
+| Lambda 4 | `GetPresences` |
+| Lambda 5 | `CorrectPresence` |
 | User Pool Cognito | `presences-faciales-userpool` |
 | API Gateway | `presences-faciales-api` (stage : `prod`) |
 
@@ -274,12 +276,27 @@ La Lambda retourne la fiche consolidée au front-end via API Gateway :
    │  (associer le visage à un étudiant de la classe).
    └─ Corriger un faux positif (étudiant marqué PRÉSENT à tort).
 3. L'enseignant clique sur « Valider et Enregistrer ».
-4. Le front-end envoie les corrections au back-end ; l'enregistrement
-   DynamoDB correspondant (table : presences) est mis à jour :
-   ├─ Le champ corrected = true est positionné pour chaque ligne modifiée
-   │  dans attendanceList.
-   └─ Le statut et la confidence corrigés sont enregistrés.
-5. Un message de confirmation est affiché à l'enseignant.
+4. Le front-end envoie les corrections via une requête PATCH à API Gateway :
+   PATCH /presences/{presenceId}
+   Body JSON :
+   {
+     "corrections": [
+       { "studentId": "<uuid>", "newStatus": "ABSENT" },
+       { "studentId": "<uuid>", "newStatus": "PRÉSENT" }
+     ]
+   }
+5. La fonction Lambda `CorrectPresence` (Python 3.12, timeout 30 s) est déclenchée.
+   Elle effectue les opérations suivantes :
+   a. Récupère la fiche existante dans DynamoDB (table : presences) via get_item.
+   b. Pour chaque correction reçue, met à jour l'entrée correspondante
+      dans attendanceList :
+      ├─ Le champ corrected = true est positionné.
+      ├─ Le nouveau statut (newStatus) remplace l'ancien statut.
+      └─ La confidence est remise à 0 si le nouveau statut est ABSENT
+         ou NON IDENTIFIÉ.
+   c. Met à jour le champ lastCorrectedAt (horodatage ISO 8601).
+   d. Sauvegarde la fiche mise à jour via put_item.
+6. Un message de confirmation est affiché à l'enseignant.
 ```
 
 ### Résultat du Flux 3
@@ -316,9 +333,18 @@ DELETE /students/{studentId}          → Supprime un étudiant :
    ├─ Par étudiant (toutes les séances d'un étudiant donné)
    ├─ Par classe   (toutes les séances d'une classe)
    └─ Par période  (plage de dates)
-3. Le front-end envoie une requête GET à API Gateway.
-4. Lambda interroge DynamoDB (table : presences) avec les filtres fournis.
-5. Les résultats sont retournés et affichés dans un tableau récapitulatif.
+3. Le front-end envoie une requête GET à API Gateway :
+   GET /presences?className=Terminale-A&startDate=2026-03-01&endDate=2026-03-31
+   GET /presences?studentId=<uuid>
+   GET /presences/{presenceId}
+4. La fonction Lambda `GetPresences` (Python 3.12, timeout 30 s) est déclenchée.
+   Elle scanne la table DynamoDB `presences` avec les filtres fournis :
+   ├─ Filtre par className   : Attr('className').eq(className)
+   ├─ Filtre par startDate   : Attr('date').gte(startDate)
+   ├─ Filtre par endDate     : Attr('date').lte(endDate)
+   └─ Filtre par studentId   : appliqué en Python sur attendanceList (status = PRÉSENT)
+5. Les résultats sont triés par date décroissante et retournés au front-end.
+6. Les résultats sont affichés dans un tableau récapitulatif.
 ```
 
 ---
@@ -462,6 +488,9 @@ La liste de présence est stockée dans l'attribut `attendanceList` (List Dynamo
 |---|---|---|---|
 | `POST` | `/students/index` | `IndexFaces` | Inscrire et indexer un étudiant |
 | `POST` | `/presences` | `SearchFacesByImage` | Lancer une prise de présence |
+| `GET` | `/presences` | `GetPresences` | Lister l'historique des présences (filtres `?className=`, `?startDate=`, `?endDate=`, `?studentId=`) |
+| `GET` | `/presences/{presenceId}` | `GetPresences` | Détail d'une session de présence |
+| `PATCH` | `/presences/{presenceId}` | `CorrectPresence` | Appliquer des corrections manuelles sur une fiche (UC-04c) |
 | `GET` | `/students` | `ManageStudents` | Lister les étudiants (filtre `?className=`) |
 | `GET` | `/students/{studentId}` | `ManageStudents` | Détail d'un étudiant |
 | `DELETE` | `/students/{studentId}` | `ManageStudents` | Supprimer un étudiant |

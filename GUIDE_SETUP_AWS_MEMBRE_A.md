@@ -794,7 +794,242 @@ def _response(status_code, body):
     }
 ```
 
-### 7.4 Configurer les variables d'environnement Lambda
+### 7.4 Fonction `GetPresences` — Consultation de l'historique (UC-05)
+
+Cette fonction permet de consulter l'historique des présences stocké dans la table DynamoDB `presences`, avec des filtres optionnels par classe, par période ou par identifiant de session.
+
+**Créer la fonction :**
+
+1. Répétez les étapes 1–5 de la section 7.1 avec :
+   - **Function name** : `GetPresences`
+   - Même rôle IAM : `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard)
+2. Collez le code suivant et cliquez sur **Deploy** :
+
+```python
+import json
+import boto3
+from boto3.dynamodb.conditions import Attr
+
+dynamodb = boto3.resource('dynamodb', region_name='us-east-1')
+
+TABLE_PRESENCES = dynamodb.Table('presences')
+TABLE_STUDENTS = dynamodb.Table('students')
+
+
+def lambda_handler(event, context):
+    """
+    Consultation de l'historique des présences (UC-05).
+    Méthodes HTTP supportées :
+      GET /presences                          → liste toutes les sessions
+      GET /presences/{presenceId}             → détail d'une session
+      GET /presences?className=Terminale-A    → filtre par classe
+      GET /presences?startDate=2026-03-01&endDate=2026-03-31  → filtre par période
+      GET /presences?studentId=<uuid>         → sessions où l'étudiant est présent
+    """
+    path_params = event.get('pathParameters') or {}
+    query_params = event.get('queryStringParameters') or {}
+
+    try:
+        presence_id = path_params.get('presenceId')
+
+        if presence_id:
+            # Récupérer une session de présence par son ID
+            response = TABLE_PRESENCES.get_item(Key={'presenceId': presence_id})
+            item = response.get('Item')
+            if not item:
+                return _response(404, {'error': 'Session de présence non trouvée.'})
+            return _response(200, item)
+
+        # Construire les filtres pour le scan DynamoDB
+        filter_expr = None
+        class_name = query_params.get('className')
+        start_date = query_params.get('startDate')
+        end_date = query_params.get('endDate')
+        student_id = query_params.get('studentId')
+
+        if class_name:
+            filter_expr = _and(filter_expr, Attr('className').eq(class_name))
+
+        if start_date:
+            filter_expr = _and(filter_expr, Attr('date').gte(start_date))
+
+        if end_date:
+            filter_expr = _and(filter_expr, Attr('date').lte(end_date))
+
+        # Lancer le scan avec ou sans filtre
+        if filter_expr is not None:
+            response = TABLE_PRESENCES.scan(FilterExpression=filter_expr)
+        else:
+            response = TABLE_PRESENCES.scan()
+
+        items = response.get('Items', [])
+
+        # Filtre supplémentaire côté Python pour recherche par étudiant
+        if student_id:
+            items = [
+                item for item in items
+                if any(
+                    entry.get('studentId') == student_id and entry.get('status') == 'PRÉSENT'
+                    for entry in item.get('attendanceList', [])
+                )
+            ]
+
+        # Trier les résultats par date décroissante
+        items.sort(key=lambda x: x.get('date', ''), reverse=True)
+
+        return _response(200, {'presences': items, 'count': len(items)})
+
+    except Exception as e:
+        return _response(500, {'error': str(e)})
+
+
+def _and(existing, new_condition):
+    """Combine deux conditions DynamoDB avec un opérateur AND."""
+    if existing is None:
+        return new_condition
+    return existing & new_condition
+
+
+def _response(status_code, body):
+    return {
+        'statusCode': status_code,
+        'headers': {'Access-Control-Allow-Origin': '*'},
+        'body': json.dumps(body, default=str)
+    }
+```
+
+---
+
+### 7.5 Fonction `CorrectPresence` — Correction Manuelle et Validation (UC-04c / UC-04d)
+
+Cette fonction applique les corrections manuelles de l'enseignant sur une fiche de présence existante dans la table DynamoDB `presences`. Elle met à jour les statuts des étudiants dans `attendanceList` et positionne le champ `corrected = true` pour chaque entrée modifiée.
+
+**Créer la fonction :**
+
+1. Répétez les étapes 1–5 de la section 7.1 avec :
+   - **Function name** : `CorrectPresence`
+   - Même rôle IAM : `LabRole` (AWS Academy) ou `lambda-presences-faciales-role` (compte AWS standard)
+2. Collez le code suivant et cliquez sur **Deploy** :
+
+```python
+import json
+import boto3
+from datetime import datetime, timezone
+
+dynamodb = boto3.resource('dynamodb', region_name='us-east-1')
+
+TABLE_PRESENCES = dynamodb.Table('presences')
+
+# Valeurs de statut autorisées
+VALID_STATUSES = {'PRÉSENT', 'ABSENT', 'NON IDENTIFIÉ'}
+
+
+def lambda_handler(event, context):
+    """
+    Correction manuelle d'une fiche de présence (UC-04c / UC-04d).
+    Méthode HTTP supportée :
+      PATCH /presences/{presenceId}
+
+    Corps JSON attendu :
+    {
+        "corrections": [
+            { "studentId": "uuid1", "newStatus": "ABSENT" },
+            { "studentId": "uuid4", "newStatus": "PRÉSENT" }
+        ]
+    }
+    Chaque objet de la liste "corrections" doit contenir :
+      - studentId  : identifiant de l'étudiant à corriger
+      - newStatus  : nouveau statut ("PRÉSENT", "ABSENT" ou "NON IDENTIFIÉ")
+    """
+    path_params = event.get('pathParameters') or {}
+    presence_id = path_params.get('presenceId')
+
+    if not presence_id:
+        return _response(400, {'error': 'presenceId requis dans le chemin de la requête.'})
+
+    try:
+        body = json.loads(event.get('body', '{}'))
+        corrections = body.get('corrections', [])
+
+        if not isinstance(corrections, list) or len(corrections) == 0:
+            return _response(400, {'error': 'Le champ "corrections" doit être une liste non vide.'})
+
+        # Valider le format de chaque correction
+        for correction in corrections:
+            if 'studentId' not in correction or 'newStatus' not in correction:
+                return _response(400, {
+                    'error': 'Chaque correction doit contenir "studentId" et "newStatus".'
+                })
+            if correction['newStatus'] not in VALID_STATUSES:
+                return _response(400, {
+                    'error': f"Statut invalide : \"{correction['newStatus']}\". "
+                             f"Valeurs autorisées : {sorted(VALID_STATUSES)}"
+                })
+
+        # Récupérer la fiche de présence existante
+        response = TABLE_PRESENCES.get_item(Key={'presenceId': presence_id})
+        item = response.get('Item')
+        if not item:
+            return _response(404, {'error': f'Session de présence non trouvée : {presence_id}'})
+
+        # Construire un index des corrections par studentId
+        corrections_map = {c['studentId']: c for c in corrections}
+
+        # Appliquer les corrections sur attendanceList
+        attendance_list = item.get('attendanceList', [])
+        corrected_count = 0
+        not_found_ids = list(corrections_map.keys())
+
+        for entry in attendance_list:
+            student_id = entry.get('studentId')
+            if student_id in corrections_map:
+                correction = corrections_map[student_id]
+                new_status = correction['newStatus']
+
+                entry['status'] = new_status
+                # Réinitialiser la confidence à 0 pour ABSENT/NON IDENTIFIÉ ;
+                # conserver la valeur existante si le statut est corrigé en PRÉSENT
+                # (SearchFacesByImage a déjà stocké le score de similarité Rekognition).
+                entry['confidence'] = 0 if new_status in ('ABSENT', 'NON IDENTIFIÉ') else entry.get('confidence') or 0
+                entry['corrected'] = True
+
+                corrected_count += 1
+                not_found_ids.remove(student_id)
+
+        # Sauvegarder la fiche mise à jour même si certains studentId n'ont pas été trouvés
+        item['attendanceList'] = attendance_list
+        item['lastCorrectedAt'] = datetime.now(timezone.utc).isoformat()
+        TABLE_PRESENCES.put_item(Item=item)
+
+        response_body = {
+            'message': f'{corrected_count} correction(s) appliquée(s) avec succès.',
+            'presenceId': presence_id,
+            'correctedCount': corrected_count
+        }
+        if not_found_ids:
+            response_body['warning'] = (
+                f'Identifiants non trouvés dans la fiche (ignorés) : {not_found_ids}'
+            )
+
+        return _response(200, response_body)
+
+    except KeyError as e:
+        return _response(400, {'error': f'Champ manquant : {str(e)}'})
+    except Exception as e:
+        return _response(500, {'error': str(e)})
+
+
+def _response(status_code, body):
+    return {
+        'statusCode': status_code,
+        'headers': {'Access-Control-Allow-Origin': '*'},
+        'body': json.dumps(body, default=str)
+    }
+```
+
+---
+
+### 7.6 Configurer les variables d'environnement Lambda
 
 Pour chaque fonction Lambda, définissez des variables d'environnement afin d'éviter les valeurs codées en dur :
 
@@ -808,7 +1043,7 @@ Pour chaque fonction Lambda, définissez des variables d'environnement afin d'é
 
 > 💡 Mettez à jour le code Lambda pour lire ces variables via `os.environ['BUCKET_NAME']` au lieu des valeurs codées en dur.
 
-### 7.5 Configurer le timeout Lambda
+### 7.7 Configurer le timeout Lambda
 
 Les appels à Rekognition peuvent prendre plusieurs secondes. Augmentez le timeout :
 
@@ -896,6 +1131,27 @@ API Gateway expose les fonctions Lambda en tant qu'**endpoints HTTP** accessible
 3. **Lambda function** : `SearchFacesByImage`
 4. Cliquez sur **Save**.
 
+**Route GET /presences (GetPresences — liste et filtres UC-05)**
+
+1. Sur la ressource `/presences` (créée précédemment), créez une méthode **GET**.
+2. **Integration type** : Lambda Function
+3. **Lambda function** : `GetPresences`
+4. Cliquez sur **Save**.
+
+**Route GET /presences/{presenceId} (GetPresences — détail d'une session)**
+
+1. Sur `/presences`, créez une ressource `{presenceId}`.
+2. Sur `{presenceId}`, créez une méthode **GET**.
+3. **Lambda function** : `GetPresences`
+4. Cliquez sur **Save**.
+
+**Route PATCH /presences/{presenceId} (CorrectPresence — UC-04c)**
+
+1. Sur la ressource `{presenceId}` (créée à l'étape précédente), créez une méthode **PATCH**.
+2. **Integration type** : Lambda Function
+3. **Lambda function** : `CorrectPresence`
+4. Cliquez sur **Save**.
+
 **Route GET /students (ManageStudents — liste)**
 
 1. Sur la ressource `/students`, créez une méthode **GET**.
@@ -942,6 +1198,8 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] Fonction Lambda `IndexFaces` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `SearchFacesByImage` déployée (Python 3.12, timeout 30s)
 - [ ] Fonction Lambda `ManageStudents` déployée (Python 3.12, timeout 30s)
+- [ ] Fonction Lambda `GetPresences` déployée (Python 3.12, timeout 30s)
+- [ ] Fonction Lambda `CorrectPresence` déployée (Python 3.12, timeout 30s)
 - [ ] User Pool Cognito `presences-faciales-userpool` créé
 - [ ] App Client Cognito configuré
 - [ ] API Gateway `presences-faciales-api` déployée en stage `prod`
@@ -953,6 +1211,8 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 - [ ] **Test S3** : vérifier que la photo est bien uploadée dans `photos-etudiants/`
 - [ ] **Test Rekognition** : vérifier avec `aws rekognition list-faces --collection-id etudiants-collection` que le visage est indexé
 - [ ] **Test SearchFacesByImage** : tester la prise de présence avec une photo de test (l'étudiant reconnu doit apparaître avec le statut `PRÉSENT` dans `attendanceList`)
+- [ ] **Test GetPresences** : envoyer une requête GET vers `<Invoke URL>/presences` et vérifier que les sessions de présence sont retournées ; tester les filtres `?className=`, `?startDate=`, `?endDate=` et `?studentId=`
+- [ ] **Test CorrectPresence** : envoyer une requête PATCH vers `<Invoke URL>/presences/{presenceId}` avec un corps `{ "corrections": [{ "studentId": "...", "newStatus": "ABSENT" }] }` et vérifier que le champ `corrected` est `true` dans DynamoDB
 - [ ] **Test API Gateway** : envoyer une requête GET vers `<Invoke URL>/students` et vérifier la réponse
 
 ### Informations à partager avec l'équipe
@@ -977,6 +1237,8 @@ Après avoir suivi toutes les étapes, vérifiez chaque point :
 | Lambda 1 | `IndexFaces` |
 | Lambda 2 | `SearchFacesByImage` |
 | Lambda 3 | `ManageStudents` |
+| Lambda 4 | `GetPresences` |
+| Lambda 5 | `CorrectPresence` |
 | User Pool Cognito | `presences-faciales-userpool` |
 | App Client Cognito | `presences-faciales-app` |
 | API Gateway | `presences-faciales-api` |
